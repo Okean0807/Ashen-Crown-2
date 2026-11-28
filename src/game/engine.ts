@@ -22,6 +22,11 @@ import {
 } from './iso';
 import { createBuilding, createUnit, generateScenarioWorld } from './mapGen';
 import {
+  type LoadFailureReason,
+  type SaveFailureReason,
+  validateStoredSavePayload,
+} from './saveValidation';
+import {
   BUILDING_BLUEPRINTS,
   Building,
   BuildingType,
@@ -223,12 +228,13 @@ export class GameEngine {
   }
 
   public saveGame(mode: 'manual' | 'auto' = 'manual'): boolean {
-    if (mode === 'manual') {
-      const check = this.core.canSaveNow(this.isPlayerInActiveCombat());
-      if (!check.allowed) {
+    const inCombat = this.isPlayerInActiveCombat();
+    const check = this.core.canSaveNow(inCombat);
+    if (!check.allowed || (mode === 'auto' && inCombat)) {
+      if (mode === 'manual') {
         this.showBanner(check.reasonRu ?? 'Сохранение недоступно во время боя', 3.2);
-        return false;
       }
+      return false;
     }
     try {
       const payload = {
@@ -261,97 +267,230 @@ export class GameEngine {
         ),
       };
       const targetKey = mode === 'manual' ? MANUAL_SAVE_KEY : AUTO_SAVE_KEY;
-      localStorage.setItem(targetKey, JSON.stringify(payload));
-      if (mode === 'manual') {
+      // Serialize fully BEFORE touching storage so a serialization failure never affects the last valid save.
+      const serialized = JSON.stringify(payload);
+      localStorage.setItem(targetKey, serialized);
+      this.lastSaveError = null;
+      if (mode === 'auto') {
+        this.lastAutoSaveNotifiedError = null;
+      } else {
         this.showBanner('Кампания сохранена');
       }
       return true;
-    } catch {
+    } catch (err) {
+      const e = err as { name?: string; code?: number } | undefined;
+      const quota =
+        e?.name === 'QuotaExceededError' ||
+        e?.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        e?.code === 22 ||
+        e?.code === 1014;
+      const unavailable = e?.name === 'SecurityError';
+      const reason: SaveFailureReason = quota
+        ? 'quota_exceeded'
+        : unavailable
+          ? 'storage_unavailable'
+          : 'write_failed';
+      this.lastSaveError = reason;
+      // setItem is atomic per key: on failure the previous value is retained.
+      const msg = quota
+        ? 'Не удалось сохранить: хранилище браузера переполнено. Предыдущее сохранение не изменено.'
+        : unavailable
+          ? 'Не удалось сохранить: хранилище браузера недоступно.'
+          : 'Не удалось сохранить кампанию. Предыдущее сохранение не изменено.';
+      if (mode === 'manual') {
+        this.showBanner(msg, 5.5);
+      } else if (this.lastAutoSaveNotifiedError !== reason) {
+        // Non-disruptive background autosave failure: record once per error class without spamming banners every 20s.
+        this.lastAutoSaveNotifiedError = reason;
+        console.warn(`[Ashen Crown] Background autosave failed (${reason}): ${msg}`);
+      }
       return false;
     }
   }
 
+  /** Last save failure reason (null when last save succeeded). */
+  public lastSaveError: SaveFailureReason | null = null;
+  /** Last load failure reason (null when last load succeeded). */
+  public lastLoadFailure: LoadFailureReason | null = null;
+
+  private lastAutoSaveNotifiedError: SaveFailureReason | null = null;
+  private lastLifecycleAutosaveMs = -Infinity;
+
+  /**
+   * Browser lifecycle autosave (visibilitychange hidden / pagehide).
+   * Writes only to AUTO_SAVE_KEY, never to the manual slot; skipped during combat (§341.6),
+   * outside PLAYING, and throttled to avoid duplicate writes.
+   */
+  public lifecycleAutosave(nowMs: number, minIntervalMs = 5000): boolean {
+    if (this.screen !== 'PLAYING') return false;
+    const inCombat = this.isPlayerInActiveCombat();
+    if (inCombat || !this.core.canSaveNow(inCombat).allowed) return false;
+    if (nowMs - this.lastLifecycleAutosaveMs < minIntervalMs) return false;
+    const ok = this.saveGame('auto');
+    if (ok) this.lastLifecycleAutosaveMs = nowMs;
+    return ok;
+  }
+
+  /** Creates an isolated CoreGameBridge for staged loading without mutating active state. */
+  protected createStagingCoreBridge(): CoreGameBridge {
+    const staged = new CoreGameBridge();
+    staged.rendererMode = this.core.rendererMode;
+    return staged;
+  }
+
+  /** Generates a fresh scenario world for staged loading. */
+  protected generateLoadWorld() {
+    return generateScenarioWorld();
+  }
+
   private tryLoadFromStorageKey(storageKey: string): boolean {
+    let raw: string | null;
     try {
-      const raw = localStorage.getItem(storageKey);
-      if (!raw) return false;
-      const data = JSON.parse(raw);
-      const fresh = generateScenarioWorld();
-      this.core.reset();
-      if (typeof data.coreSnapshotJson === 'string') {
-        const imported = this.core.importCoreSnapshotJson(data.coreSnapshotJson);
+      raw = localStorage.getItem(storageKey);
+    } catch {
+      this.lastLoadFailure = 'storage_unavailable';
+      return false;
+    }
+
+    // 1. Pure pre-validation: rejects invalid JSON, bad checksum, unsupported version,
+    //    and semantically incomplete outer wrappers BEFORE any staging or mutation.
+    const checked = validateStoredSavePayload(raw, (snap) =>
+      this.core.validateCoreSnapshotJson(snap)
+    );
+    if (!checked.ok) {
+      this.lastLoadFailure = checked.failure;
+      return false;
+    }
+    const data = checked.data;
+
+    // 2. Staged transactional construction: build the entire candidate campaign in detached
+    //    objects (new CoreGameBridge, new world tiles, new camera) so active state is untouched
+    //    if any import, world restoration, or synchronization step fails.
+    try {
+      const stagedCore = this.createStagingCoreBridge();
+      if (data.coreSnapshotJson !== undefined) {
+        const imported = stagedCore.importCoreSnapshotJson(data.coreSnapshotJson);
         if (!imported) {
+          this.lastLoadFailure = 'invalid_snapshot';
           return false;
         }
       }
-      this.tiles = fresh.tiles;
-      if (Array.isArray(data.tileUpdates)) {
-        for (const tu of data.tileUpdates) {
-          const tile = this.tiles[tu.gy]?.[tu.gx];
-          if (tile) {
-            tile.fog = tu.fog;
-            tile.chestLooted = tu.chestLooted;
-            tile.resourceAmount = tu.resourceAmount;
-            tile.prop = tu.prop;
-            tile.walkable = tu.walkable;
-            const idx = tile.gy * MAP_SIZE + tile.gx;
-            if (idx >= 0 && idx < this.core.fogGrid.tiles.length) {
-              this.core.fogGrid.tiles[idx] =
-                tu.fog === 2 ? 'Visible' : tu.fog === 1 ? 'ExploredShrouded' : 'Unexplored';
-            }
-          }
+
+      const fresh = this.generateLoadWorld();
+      const stagedTiles = fresh.tiles;
+      for (const tu of data.tileUpdates) {
+        const tile = stagedTiles[tu.gy]?.[tu.gx];
+        if (!tile) {
+          this.lastLoadFailure = 'invalid_snapshot';
+          return false;
+        }
+        tile.fog = tu.fog;
+        tile.chestLooted = tu.chestLooted;
+        tile.resourceAmount = tu.resourceAmount;
+        tile.prop = tu.prop;
+        tile.walkable = tu.walkable;
+        const idx = tile.gy * MAP_SIZE + tile.gx;
+        if (idx >= 0 && idx < stagedCore.fogGrid.tiles.length) {
+          stagedCore.fogGrid.tiles[idx] =
+            tu.fog === 2 ? 'Visible' : tu.fog === 1 ? 'ExploredShrouded' : 'Unexplored';
         }
       }
-      this.resources = data.resources ?? this.resources;
-      this.stats = data.stats ?? this.stats;
-      this.equipment = data.equipment ?? this.equipment;
-      this.inventory = (data.inventory ?? []).filter(
-        (it: ItemDef) => it.slot !== 'consumable'
+
+      const stagedResources: Resources = { ...data.resources };
+      const stagedStats: ScenarioStats = { ...data.stats };
+      const stagedEquipment: Record<EquipSlot, ItemDef | null> = { ...data.equipment };
+      const stagedInventory: ItemDef[] = data.inventory.filter(
+        (it) => it.slot !== 'consumable'
       );
-      this.units = data.units ?? fresh.units;
-      this.buildings = data.buildings ?? fresh.buildings;
-      if (typeof data.idCounter === 'number' && data.idCounter > this.idCounter) {
-        this.idCounter = data.idCounter;
-      }
-      if (data.controlGroups && typeof data.controlGroups === 'object') {
+      const stagedUnits: Unit[] = data.units;
+      const stagedBuildings: Building[] = data.buildings;
+      const stagedIdCounter =
+        typeof data.idCounter === 'number' && data.idCounter > this.idCounter
+          ? data.idCounter
+          : this.idCounter;
+
+      if (data.controlGroups) {
         for (const slot of [1, 2, 3, 4, 5, 6] as ControlGroupSlot[]) {
           const arr = data.controlGroups[slot];
-          this.core.fieldSelection.controlGroups[slot] = Array.isArray(arr) ? [...arr] : [];
+          stagedCore.fieldSelection.controlGroups[slot] = Array.isArray(arr) ? [...arr] : [];
         }
       }
-      if (typeof data.activeFormation === 'string') {
-        this.core.activeFormation = data.activeFormation as FormationType;
+      if (data.activeFormation) {
+        stagedCore.activeFormation = data.activeFormation;
       }
-      const loadedCam = data.camera;
-      this.camera = loadedCam
-        ? createCamera(loadedCam.x ?? 0, loadedCam.y ?? 0, loadedCam.zoom ?? DEFAULT_ZOOM)
-        : this.camera;
-      this.clampCamera();
+
+      const stagedCamera = data.camera
+        ? createCamera(data.camera.x, data.camera.y, data.camera.zoom)
+        : { ...this.camera };
+      this.clampCamera(stagedCamera);
+
+      const stagedHero = stagedUnits.find((u) => u.id === 'u_hero') ?? null;
+      if (!stagedHero) {
+        this.lastLoadFailure = 'invalid_snapshot';
+        return false;
+      }
+
+      const stagedSelectedUnitIds = new Set<string>(['u_hero']);
+      const stagedAliveHumanIds = new Set<string>();
+      for (const u of stagedUnits) {
+        if (u.faction === 'human' && (!u.deadTimer || u.deadTimer <= 0)) {
+          stagedAliveHumanIds.add(u.id);
+        }
+      }
+
+      stagedCore.syncAvatarToSceneUnit(stagedHero);
+      stagedCore.syncSelection(stagedSelectedUnitIds, stagedAliveHumanIds);
+      this.computeFogOfWarForState(
+        stagedCore,
+        stagedTiles,
+        stagedUnits,
+        stagedBuildings,
+        stagedStats
+      );
+
+      // 3. Atomic commit phase: all staged objects are validated and synchronized;
+      //    replace active campaign state via pure reference assignments.
+      this.core = stagedCore;
+      this.tiles = stagedTiles;
+      this.resources = stagedResources;
+      this.stats = stagedStats;
+      this.equipment = stagedEquipment;
+      this.inventory = stagedInventory;
+      this.units = stagedUnits;
+      this.buildings = stagedBuildings;
+      this.idCounter = stagedIdCounter;
+      this.camera = stagedCamera;
       this.projectiles = [];
       this.particles = [];
       this.floatingTexts = [];
-      this.unitPaths.clear();
+      this.unitPaths = new Map();
       this.dismissedChestObjectId = null;
       this.lastCombatTime = -999;
-      this.selectedUnitIds = new Set(['u_hero']);
+      this.selectedUnitIds = stagedSelectedUnitIds;
       this.selectedBuildingId = null;
       this.buildMode = null;
+      this.hoverGrid = null;
+      this.hitstopTimer = 0;
+      this.autoSaveTimer = 0;
+      this.mobileMode = 'smart';
       this.screen = 'PLAYING';
-      this.core.syncAvatarToSceneUnit(this.getHero());
-      this.syncSelectionToCore();
-      this.updateFogOfWar();
+      this.lastLoadFailure = null;
       return true;
     } catch {
+      this.lastLoadFailure = 'load_failed';
       return false;
     }
   }
 
   public loadGame(source: 'manual' | 'auto' | 'latest' = 'latest'): boolean {
+    // Reset classification at the start of every independent load attempt (FA-11.4-03).
+    this.lastLoadFailure = null;
+
     const readTimestamp = (key: string): number => {
       try {
         const raw = localStorage.getItem(key);
         if (!raw) return -1;
-        const parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw) as { savedAtIso?: unknown };
         const ts = typeof parsed.savedAtIso === 'string' ? Date.parse(parsed.savedAtIso) : 0;
         return Number.isFinite(ts) ? ts : 0;
       } catch {
@@ -372,6 +511,7 @@ export class GameEngine {
     }
 
     let anyPresent = false;
+    let sawStorageError = false;
     for (let i = 0; i < candidates.length; i++) {
       const key = candidates[i];
       let exists = false;
@@ -379,17 +519,41 @@ export class GameEngine {
         exists = Boolean(localStorage.getItem(key));
       } catch {
         exists = false;
+        sawStorageError = true;
       }
       if (!exists) continue;
       anyPresent = true;
       if (this.tryLoadFromStorageKey(key)) {
-        this.showBanner(i === 0 ? 'Сохранение загружено' : 'Загружено резервное сохранение');
+        if (source === 'manual' && key === AUTO_SAVE_KEY) {
+          this.showBanner('Ручное сохранение недоступно — загружено автосохранение', 4.8);
+        } else {
+          this.showBanner(i === 0 ? 'Сохранение загружено' : 'Загружено резервное сохранение');
+        }
         return true;
+      }
+      if (this.lastLoadFailure === 'storage_unavailable') {
+        sawStorageError = true;
       }
     }
 
-    if (anyPresent) {
-      this.showBanner('Повреждена контрольная сумма файла сохранения');
+    if (!anyPresent) {
+      this.lastLoadFailure = sawStorageError ? 'storage_unavailable' : 'missing';
+      this.showBanner(
+        this.lastLoadFailure === 'storage_unavailable'
+          ? 'Хранилище браузера недоступно. Загрузка невозможна.'
+          : 'Сохранение не найдено',
+        3.5
+      );
+    } else {
+      const f = this.lastLoadFailure;
+      this.showBanner(
+        f === 'unsupported_version'
+          ? 'Версия сохранения не поддерживается. Текущая кампания не изменена.'
+          : f === 'invalid_json'
+            ? 'Файл сохранения повреждён (невалидный JSON). Текущая кампания не изменена.'
+            : 'Сохранение повреждено или не прошло проверку. Текущая кампания не изменена.',
+        5.5
+      );
     }
     return false;
   }
@@ -1631,18 +1795,18 @@ export class GameEngine {
     }
   }
 
-  public clampCamera() {
+  public clampCamera(cam: Camera = this.camera) {
     const minWorld = gridToWorld(0, MAP_SIZE - 1, 1);
     const maxWorld = gridToWorld(MAP_SIZE - 1, 0, 1);
     const topWorld = gridToWorld(0, 0, 1);
     const botWorld = gridToWorld(MAP_SIZE - 1, MAP_SIZE - 1, 1);
 
-    this.camera.x = clamp(this.camera.x, minWorld.wx + 120, maxWorld.wx - 120);
-    this.camera.y = clamp(this.camera.y, topWorld.wy + 100, botWorld.wy - 100);
-    this.camera.targetX = clamp(this.camera.targetX, minWorld.wx + 120, maxWorld.wx - 120);
-    this.camera.targetY = clamp(this.camera.targetY, topWorld.wy + 100, botWorld.wy - 100);
-    this.camera.zoom = clamp(this.camera.zoom, MIN_ZOOM, MAX_ZOOM);
-    this.camera.targetZoom = clamp(this.camera.targetZoom, MIN_ZOOM, MAX_ZOOM);
+    cam.x = clamp(cam.x, minWorld.wx + 120, maxWorld.wx - 120);
+    cam.y = clamp(cam.y, topWorld.wy + 100, botWorld.wy - 100);
+    cam.targetX = clamp(cam.targetX, minWorld.wx + 120, maxWorld.wx - 120);
+    cam.targetY = clamp(cam.targetY, topWorld.wy + 100, botWorld.wy - 100);
+    cam.zoom = clamp(cam.zoom, MIN_ZOOM, MAX_ZOOM);
+    cam.targetZoom = clamp(cam.targetZoom, MIN_ZOOM, MAX_ZOOM);
   }
 
   private updateCameraSmoothing(dt: number, vw: number, vh: number) {
@@ -1768,11 +1932,14 @@ export class GameEngine {
     this.updateFogOfWar();
     this.checkObjectivesAndEndState();
 
-    // 6. Auto-save every 20 seconds (isolated slot §341.7)
+    // 6. Auto-save every 20 seconds (isolated slot §341.7, respects combat block §341.6)
     this.autoSaveTimer += dt;
     if (this.autoSaveTimer >= 20) {
       this.autoSaveTimer = 0;
-      this.saveGame('auto');
+      const inCombat = this.isPlayerInActiveCombat();
+      if (!inCombat && this.core.canSaveNow(inCombat).allowed) {
+        this.saveGame('auto');
+      }
     }
   }
 
@@ -2652,9 +2819,15 @@ export class GameEngine {
     }
   }
 
-  private updateFogOfWar() {
+  private computeFogOfWarForState(
+    core: CoreGameBridge,
+    tiles: Tile[][],
+    units: Unit[],
+    buildings: Building[],
+    stats: ScenarioStats
+  ): { orcCampNewlyDiscovered: boolean } {
     const observers: Array<{ x: number; y: number; visionRadius: number }> = [];
-    for (const u of this.units) {
+    for (const u of units) {
       if (u.faction === 'human' && (!u.deadTimer || u.deadTimer <= 0)) {
         observers.push({
           x: u.x,
@@ -2663,7 +2836,7 @@ export class GameEngine {
         });
       }
     }
-    for (const b of this.buildings) {
+    for (const b of buildings) {
       if (b.faction === 'human') {
         observers.push({
           x: b.gx + b.size * 0.5,
@@ -2673,12 +2846,26 @@ export class GameEngine {
       }
     }
 
-    const res = this.core.syncFogOfWar(observers, this.tiles);
-    if (!this.stats.orcCampDiscovered && res.orcCampSeen) {
-      this.stats.orcCampDiscovered = true;
+    const res = core.syncFogOfWar(observers, tiles);
+    const orcCampNewlyDiscovered = !stats.orcCampDiscovered && res.orcCampSeen;
+    if (orcCampNewlyDiscovered) {
+      stats.orcCampDiscovered = true;
+    }
+    stats.exploredCount = res.exploredCount;
+    return { orcCampNewlyDiscovered };
+  }
+
+  private updateFogOfWar() {
+    const { orcCampNewlyDiscovered } = this.computeFogOfWarForState(
+      this.core,
+      this.tiles,
+      this.units,
+      this.buildings,
+      this.stats
+    );
+    if (orcCampNewlyDiscovered) {
       this.showBanner('Лагерь врага обнаружен! Разгромите гарнизон и его командира!', 4.0);
     }
-    this.stats.exploredCount = res.exploredCount;
   }
 
   private checkObjectivesAndEndState() {

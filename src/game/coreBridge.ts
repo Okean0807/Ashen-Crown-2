@@ -26,6 +26,7 @@ import {
   APPROVED_CONSTANTS,
   DEFAULT_WORKING_ASSUMPTIONS,
   GAME_BUILD_VERSION,
+  SAVE_FORMAT_VERSION,
 } from '../core/config';
 import {
   assignControlGroup,
@@ -38,6 +39,7 @@ import {
   type ControlGroupSlot,
 } from '../core/fieldCommands';
 import {
+  computeSnapshotChecksum,
   copperToDenominations,
   createSaveSnapshot,
   equipItemFromPartyInventory,
@@ -77,6 +79,7 @@ import type {
   ItemDefinition,
   LootContainerEntry,
   NecromancyMinion,
+  SaveSnapshot,
 } from '../core/types';
 import { MAP_SIZE } from './iso';
 import type {
@@ -1009,6 +1012,48 @@ export class CoreGameBridge {
       this.sandbox.eventJournal
     );
     return JSON.stringify(snap);
+  }
+
+  /** Pure pre-validation (parse, checksum, version, invariants). Does not mutate state. */
+  public validateCoreSnapshotJson(rawJson: string): {
+    ok: boolean;
+    code: 'ok' | 'invalid_json' | 'unsupported_version' | 'invalid_snapshot';
+    error?: string;
+  } {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      return { ok: false, code: 'invalid_json', error: 'Invalid core snapshot JSON.' };
+    }
+
+    const res = validateAndLoadSnapshot(rawJson);
+    if (res.ok) {
+      return { ok: true, code: 'ok' };
+    }
+
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      const record = parsed as Record<string, unknown>;
+      if (
+        typeof record.saveFormatVersion === 'number' &&
+        record.saveFormatVersion > SAVE_FORMAT_VERSION &&
+        typeof record.checksum === 'string' &&
+        record.campaign &&
+        record.activeMap &&
+        record.mission
+      ) {
+        const { checksum, ...rest } = record as unknown as SaveSnapshot;
+        if (checksum === computeSnapshotChecksum(rest)) {
+          return { ok: false, code: 'unsupported_version', error: res.error };
+        }
+      }
+    }
+
+    return { ok: false, code: 'invalid_snapshot', error: res.error };
   }
 
   public importCoreSnapshotJson(rawJson: string): boolean {

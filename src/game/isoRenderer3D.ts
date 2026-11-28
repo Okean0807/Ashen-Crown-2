@@ -142,6 +142,7 @@ interface FxPoolItem {
 
 export interface IsoRenderer3DOptions {
   onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 export class IsoWorldRenderer3D {
@@ -196,6 +197,7 @@ export class IsoWorldRenderer3D {
 
   private readonly _tmpColor = new THREE.Color();
   private readonly onContextLostHandler: (e: Event) => void;
+  private readonly onContextRestoredHandler: (e: Event) => void;
 
   constructor(mountEl: HTMLElement, options?: IsoRenderer3DOptions) {
     this.mountEl = mountEl;
@@ -230,11 +232,19 @@ export class IsoWorldRenderer3D {
     this.mountEl.innerHTML = '';
     this.mountEl.appendChild(canvas);
 
-    this.onContextLostHandler = (ev: Event) => {
-      ev.preventDefault();
+    this.onContextLostHandler = () => {
+      // Phase 11.4.6: Do NOT call ev.preventDefault() here because the host intentionally
+      // transitions to the 2D Canvas fallback until reload; suppressing preventDefault
+      // prevents the browser from allocating an unused restored WebGL context in the background.
       options?.onContextLost?.();
     };
     canvas.addEventListener('webglcontextlost', this.onContextLostHandler);
+    this.onContextRestoredHandler = () => {
+      // Phase 11.4.5/11.4.6: Defensive guard if a browser or test dispatches webglcontextrestored
+      // prior to disposal; GPU resources are stale so the host remains on the 2D fallback.
+      options?.onContextRestored?.();
+    };
+    canvas.addEventListener('webglcontextrestored', this.onContextRestoredHandler);
 
     // Scene & Separated Horizon Atmosphere Fog
     // Линейный туман начинается за пределами игрового поля (74..148 при CAM_DIST=64),
@@ -1383,8 +1393,10 @@ export class IsoWorldRenderer3D {
   }
 
   public dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostHandler);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredHandler);
     this.disposeFloraGroup();
     this.terrainMesh?.geometry.dispose();
     (this.terrainMesh?.material as THREE.Material | undefined)?.dispose();

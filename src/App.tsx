@@ -17,8 +17,22 @@ import { TitleScreen } from './components/TitleScreen';
 import { V14VerticalSliceModal } from './components/V14VerticalSliceModal';
 import { sound } from './game/audio';
 import { GameEngine } from './game/engine';
+import {
+  abortPointerGesture,
+  attachWindowLifecycleHandlers,
+} from './game/interactionReset';
 import { MAP_SIZE, clamp, pinchZoomCamera } from './game/iso';
 import { IsoWorldRenderer3D } from './game/isoRenderer3D';
+import {
+  buildRuntimeDiagnosticsSnapshot,
+  createInitialRendererStatus,
+  markRendererContextLost,
+  markRendererContextRestored,
+  markRendererInitFailed,
+  markRendererInitialized,
+  markRendererRenderError,
+  type RendererRuntimeStatus,
+} from './game/runtimeDiagnostics';
 import {
   renderMinimap,
   renderTacticalOverlay,
@@ -60,6 +74,7 @@ export default function App() {
   const diagnosticsEnabledRef = useRef<boolean>(diagnosticsEnabled);
   diagnosticsEnabledRef.current = diagnosticsEnabled;
   const rendererErrorsRef = useRef<string[]>([]);
+  const rendererStatusRef = useRef<RendererRuntimeStatus>(createInitialRendererStatus());
   const [diagSnapshot, setDiagSnapshot] = useState<RuntimeDiagnosticsSnapshot | null>(null);
 
   const keysHeldRef = useRef<Set<string>>(new Set());
@@ -136,15 +151,34 @@ export default function App() {
         onContextLost: () => {
           use3DRef.current = false;
           engine.core.rendererMode = 'canvas2d';
+          markRendererContextLost(rendererStatusRef.current);
+          // Dispose the lost 3D renderer immediately so no unused WebGL context is retained (FA-11.4-06).
+          if (renderer3DRef.current) {
+            renderer3DRef.current.dispose();
+            renderer3DRef.current = null;
+          }
           pushRendererError('WebGL context lost — выполнен откат на 2D');
+        },
+        onContextRestored: () => {
+          // GPU resources are stale; stay on the controlled 2D fallback until reload.
+          const { allow3D } = markRendererContextRestored(rendererStatusRef.current);
+          use3DRef.current = allow3D;
+          engine.core.rendererMode = 'canvas2d';
+          if (renderer3DRef.current) {
+            renderer3DRef.current.dispose();
+            renderer3DRef.current = null;
+          }
+          pushRendererError('WebGL context восстановлен — остаёмся на 2D до перезагрузки страницы');
         },
       });
       renderer3DRef.current = r3d;
       use3DRef.current = true;
       engine.core.rendererMode = 'webgl3d';
+      markRendererInitialized(rendererStatusRef.current, r3d.getDiagnosticInfo());
     } catch (err) {
       renderer3DRef.current = null;
       use3DRef.current = false;
+      markRendererInitFailed(rendererStatusRef.current);
       engine.core.rendererMode = 'canvas2d';
       pushRendererError(
         `WebGL недоступен: ${err instanceof Error ? err.message : String(err)}`
@@ -248,6 +282,11 @@ export default function App() {
           use3DRef.current = false;
           using3D = false;
           engine.core.rendererMode = 'canvas2d';
+          markRendererRenderError(rendererStatusRef.current);
+          if (renderer3DRef.current) {
+            renderer3DRef.current.dispose();
+            renderer3DRef.current = null;
+          }
           const msg = `Ошибка WebGL render: ${err instanceof Error ? err.message : String(err)}`;
           if (rendererErrorsRef.current[rendererErrorsRef.current.length - 1] !== msg) {
             rendererErrorsRef.current.push(msg);
@@ -333,31 +372,23 @@ export default function App() {
           const projCount = engine.projectiles.length;
           const partCount = engine.particles.length;
 
-          setDiagSnapshot({
-            renderer: using3D ? 'WebGL (Three.js)' : '2D (Canvas fallback)',
-            fps,
-            frameMs,
-            viewportWidth: vw,
-            viewportHeight: vh,
-            canvasWidth: canvas?.width ?? 0,
-            canvasHeight: canvas?.height ?? 0,
-            devicePixelRatio: window.devicePixelRatio || 1,
-            effectiveDpr: info3D ? info3D.effectiveDpr : fallbackDpr,
-            webglState: info3D ? info3D.webglState : 'UNAVAILABLE',
-            gpuRenderer: info3D ? info3D.gpuRenderer : '',
-            isSoftwareGl: info3D ? info3D.isSoftwareGl : false,
-            gameObjects: {
-              total: aliveUnits + aliveBuildings + projCount + partCount,
+          setDiagSnapshot(
+            buildRuntimeDiagnosticsSnapshot(rendererStatusRef.current, info3D, {
+              fps,
+              frameMs,
+              viewportWidth: vw,
+              viewportHeight: vh,
+              canvasWidth: canvas?.width ?? 0,
+              canvasHeight: canvas?.height ?? 0,
+              devicePixelRatio: window.devicePixelRatio || 1,
+              fallbackDpr,
               units: aliveUnits,
               buildings: aliveBuildings,
               projectiles: projCount,
               particles: partCount,
-              sceneMeshes3D: info3D ? info3D.sceneMeshes3D : null,
-              drawCalls: info3D ? info3D.drawCalls : null,
-              triangles: info3D ? info3D.triangles : null,
-            },
-            errors: [...rendererErrorsRef.current],
-          });
+              errors: rendererErrorsRef.current,
+            })
+          );
 
           diagAccum = 0;
           diagFrames = 0;
@@ -517,21 +548,27 @@ export default function App() {
       keysHeldRef.current.delete(e.code);
     };
 
-    const onBlur = () => {
-      keysHeldRef.current.clear();
-      pointersRef.current.clear();
-      pinchStateRef.current.active = false;
-      dragStateRef.current.active = false;
-      marqueeRef.current = null;
-    };
-
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
+    const detachLifecycle = attachWindowLifecycleHandlers({
+      win: window,
+      doc: document,
+      refs: {
+        pointers: pointersRef,
+        pinch: pinchStateRef,
+        suppressTapAfterPinch: suppressTapAfterPinchRef,
+        drag: dragStateRef,
+        marquee: marqueeRef,
+        keysHeld: keysHeldRef,
+      },
+      onBackgroundAutosave: (nowMs) => {
+        engineRef.current?.lifecycleAutosave(nowMs);
+      },
+    });
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      detachLifecycle();
     };
   }, [inventoryOpen, showcaseOpen, v14SliceOpen, syncHud]);
 
@@ -660,6 +697,24 @@ export default function App() {
     drag.lastY = e.clientY;
   };
 
+  /**
+   * pointercancel / lostpointercapture: abort the gesture without issuing world actions.
+   * After a normal pointerup the pointer is already untracked, so this is a no-op then.
+   */
+  const handlePointerAbort = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const aborted = abortPointerGesture(e.pointerId, {
+      pointers: pointersRef,
+      pinch: pinchStateRef,
+      suppressTapAfterPinch: suppressTapAfterPinchRef,
+      drag: dragStateRef,
+      marquee: marqueeRef,
+      keysHeld: keysHeldRef,
+    });
+    if (aborted) {
+      syncHud();
+    }
+  };
+
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const engine = engineRef.current!;
     pointersRef.current.delete(e.pointerId);
@@ -739,7 +794,8 @@ export default function App() {
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerAbort}
+        onLostPointerCapture={handlePointerAbort}
         onContextMenu={(e) => e.preventDefault()}
         className="absolute inset-0 block w-full h-full touch-none cursor-default"
       />
@@ -953,7 +1009,7 @@ export default function App() {
           }}
           onLoad={() => {
             sound.click();
-            if (engineRef.current!.loadGame('latest')) {
+            if (engineRef.current!.loadGame('manual')) {
               setInventoryOpen(false);
             }
             syncHud();

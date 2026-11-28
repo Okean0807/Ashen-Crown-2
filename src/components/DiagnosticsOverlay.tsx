@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatGpuRendererLabel } from '../game/runtimeDiagnostics';
 
 export interface RuntimeDiagnosticsSnapshot {
   renderer: 'WebGL (Three.js)' | '2D (Canvas fallback)';
@@ -10,8 +11,13 @@ export interface RuntimeDiagnosticsSnapshot {
   canvasHeight: number;
   devicePixelRatio: number;
   effectiveDpr: number;
-  webglState: 'OK (WebGL2)' | 'OK (WebGL1)' | 'CONTEXT LOST' | 'UNAVAILABLE';
+  webglState: 'OK (WebGL2)' | 'OK (WebGL1)' | 'CONTEXT LOST' | 'RENDER ERROR' | 'UNAVAILABLE';
   gpuRenderer: string;
+  /** Phase 11.4.1 */
+  webglVersion: 'WebGL2' | 'WebGL1' | 'Unavailable';
+  rendererInit: 'INITIALIZED' | 'FALLBACK_2D' | 'FAILED';
+  contextStatus: 'OK' | 'CONTEXT_LOST' | 'RESTORED_STAY_2D' | 'RENDER_ERROR' | 'UNAVAILABLE';
+  fallback2d: 'ACTIVE' | 'INACTIVE';
   isSoftwareGl: boolean;
   gameObjects: {
     total: number;
@@ -32,6 +38,7 @@ interface DiagnosticsOverlayProps {
 }
 
 export const DiagnosticsOverlay: React.FC<DiagnosticsOverlayProps> = ({ data, onClose }) => {
+  const gpuLabel = formatGpuRendererLabel(data.gpuRenderer);
   const webglBadgeColor =
     data.webglState.startsWith('OK')
       ? data.isSoftwareGl
@@ -46,7 +53,7 @@ export const DiagnosticsOverlay: React.FC<DiagnosticsOverlayProps> = ({ data, on
     >
       <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-[#252c3b]">
         <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#c49a45]">
-          Диагностика RC 11.3
+          Диагностика 11.4
         </span>
         <button
           type="button"
@@ -87,14 +94,25 @@ export const DiagnosticsOverlay: React.FC<DiagnosticsOverlayProps> = ({ data, on
           {data.isSoftwareGl ? ' · SW' : ''}
         </dd>
 
-        {data.gpuRenderer && (
-          <>
-            <dt className="text-[#8e95a6]">GPU:</dt>
-            <dd className="text-right text-[10px] text-[#b8b09f] truncate" title={data.gpuRenderer}>
-              {data.gpuRenderer}
-            </dd>
-          </>
-        )}
+        <dt className="text-[#8e95a6]">WebGL ver:</dt>
+        <dd className="text-right text-[#eae3d2]">{data.webglVersion}</dd>
+
+        <dt className="text-[#8e95a6]">Init:</dt>
+        <dd className="text-right text-[#eae3d2]">{data.rendererInit}</dd>
+
+        <dt className="text-[#8e95a6]">Context:</dt>
+        <dd className="text-right text-[#eae3d2]">{data.contextStatus}</dd>
+
+        <dt className="text-[#8e95a6]">2D fallback:</dt>
+        <dd className="text-right text-[#eae3d2]">{data.fallback2d}</dd>
+
+        <dt className="text-[#8e95a6]">GPU:</dt>
+        <dd
+          className="text-right text-[10px] text-[#b8b09f] truncate"
+          title={gpuLabel}
+        >
+          {gpuLabel}
+        </dd>
 
         <dt className="text-[#8e95a6]">Объекты:</dt>
         <dd className="text-right text-[#eae3d2] font-semibold">{data.gameObjects.total}</dd>
@@ -105,12 +123,8 @@ export const DiagnosticsOverlay: React.FC<DiagnosticsOverlayProps> = ({ data, on
         <span>Зд: {data.gameObjects.buildings}</span>
         <span>Сн: {data.gameObjects.projectiles}</span>
         <span>Чст: {data.gameObjects.particles}</span>
-        {data.gameObjects.drawCalls !== null && (
-          <span>DC: {data.gameObjects.drawCalls}</span>
-        )}
-        {data.gameObjects.triangles !== null && (
-          <span>Tri: {data.gameObjects.triangles}</span>
-        )}
+        <span>DC: {data.gameObjects.drawCalls !== null ? data.gameObjects.drawCalls : 'N/A'}</span>
+        <span>Tri: {data.gameObjects.triangles !== null ? data.gameObjects.triangles : 'N/A'}</span>
       </div>
 
       <div className="mt-1.5 pt-1.5 border-t border-[#1e2432]">
