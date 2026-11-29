@@ -728,74 +728,102 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onRestart,
   onTitle,
 }) => (
-  <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 p-4">
-    <div className="w-full max-w-xs bg-[#12151d] border border-[#c49a45]/45 rounded-lg p-6 shadow-2xl flex flex-col gap-3">
-      <h2 className="font-display text-2xl font-bold text-[#f2ece0] text-center mb-1">
-        Пауза
-      </h2>
-      <button
-        type="button"
-        onClick={onResume}
-        className="min-h-[44px] w-full bg-[#c49a45] hover:bg-[#d6ac56] text-[#101218] font-semibold text-sm rounded cursor-pointer"
-      >
-        Продолжить
-      </button>
-      <button
-        type="button"
-        onClick={onSave}
-        className="min-h-[44px] w-full bg-[#1a1f2b] hover:bg-[#232939] text-[#eae3d2] font-medium text-sm rounded border border-[#2f3647] cursor-pointer"
-      >
-        Сохранить кампанию
-      </button>
-      <button
-        type="button"
-        disabled={!hasSavedGame}
-        onClick={onLoad}
-        className="min-h-[44px] w-full bg-[#1a1f2b] hover:bg-[#232939] disabled:opacity-40 text-[#eae3d2] font-medium text-sm rounded border border-[#2f3647] cursor-pointer disabled:cursor-not-allowed"
-      >
-        Загрузить сохранение
-      </button>
-      <button
-        type="button"
-        onClick={onOpenShowcase}
-        className="min-h-[44px] w-full bg-[#1a1f2b] hover:bg-[#232939] text-[#d9d2c2] font-medium text-sm rounded border border-[#3a4359] cursor-pointer"
-      >
-        3D Витрина героя
-      </button>
-      <button
-        type="button"
-        onClick={onOpenV14Slice}
-        className="min-h-[44px] w-full bg-[#1a1f2b] hover:bg-[#232939] text-[#f2ece0] font-medium text-sm rounded border border-[#c49a45]/45 cursor-pointer"
-      >
-        Лист героя и мир
-      </button>
-      {onToggleDiagnostics && (
+  <div
+    className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 p-3 sm:p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="pause-modal-title"
+  >
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="w-full max-w-xs sm:max-w-md max-h-[calc(100dvh-1.5rem)] bg-[#12151d] border border-[#c49a45]/45 rounded-lg shadow-2xl overflow-hidden flex flex-col"
+    >
+      {/* Fixed header — always visible in both portrait and short landscape viewports */}
+      <div className="flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5 sm:py-3 bg-[#151924] border-b border-[#262d3d] shrink-0">
+        <h2
+          id="pause-modal-title"
+          className="font-display text-lg sm:text-xl font-bold text-[#f2ece0] tracking-wide"
+        >
+          Пауза
+        </h2>
         <button
           type="button"
-          onClick={onToggleDiagnostics}
-          className={`min-h-[44px] w-full font-medium text-xs rounded border cursor-pointer ${
-            diagnosticsEnabled
-              ? 'bg-[#2a2315] border-[#c49a45]/60 text-[#facc15]'
-              : 'bg-[#151923] hover:bg-[#1e2433] border-[#293040] text-[#9e9788]'
-          }`}
+          onClick={onResume}
+          aria-label="Закрыть меню паузы"
+          className="min-h-[44px] min-w-[44px] px-3 py-1.5 bg-[#1a1f2b] hover:bg-[#252c3c] border border-[#c49a45]/45 text-[#f2ece0] text-xs font-semibold rounded cursor-pointer shrink-0"
         >
-          Диагностика: {diagnosticsEnabled ? 'Вкл' : 'Выкл'}
+          Закрыть
         </button>
-      )}
-      <button
-        type="button"
-        onClick={onRestart}
-        className="min-h-[44px] w-full bg-[#1a1f2b] hover:bg-[#232939] text-[#eae3d2] font-medium text-sm rounded border border-[#2f3647] cursor-pointer"
-      >
-        Начать сектор заново
-      </button>
-      <button
-        type="button"
-        onClick={onTitle}
-        className="min-h-[44px] w-full bg-[#1a1f2b] hover:bg-[#232939] text-[#c49a45] font-medium text-sm rounded border border-[#2f3647] cursor-pointer"
-      >
-        Главное меню
-      </button>
+      </div>
+
+      {/* Scrollable action list with explicit touch-pan-y to override global touch-action: none */}
+      <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain touch-pan-y custom-scroll">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={onResume}
+            className="min-h-[44px] w-full px-3 bg-[#c49a45] hover:bg-[#d6ac56] text-[#101218] font-semibold text-sm rounded cursor-pointer"
+          >
+            Продолжить
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            className="min-h-[44px] w-full px-3 bg-[#1a1f2b] hover:bg-[#232939] text-[#eae3d2] font-medium text-sm rounded border border-[#2f3647] cursor-pointer"
+          >
+            Сохранить кампанию
+          </button>
+          <button
+            type="button"
+            disabled={!hasSavedGame}
+            onClick={onLoad}
+            className="min-h-[44px] w-full px-3 bg-[#1a1f2b] hover:bg-[#232939] disabled:opacity-40 text-[#eae3d2] font-medium text-sm rounded border border-[#2f3647] cursor-pointer disabled:cursor-not-allowed"
+          >
+            Загрузить сохранение
+          </button>
+          <button
+            type="button"
+            onClick={onOpenShowcase}
+            className="min-h-[44px] w-full px-3 bg-[#1a1f2b] hover:bg-[#232939] text-[#d9d2c2] font-medium text-sm rounded border border-[#3a4359] cursor-pointer"
+          >
+            3D Витрина героя
+          </button>
+          <button
+            type="button"
+            onClick={onOpenV14Slice}
+            className="min-h-[44px] w-full px-3 bg-[#1a1f2b] hover:bg-[#232939] text-[#f2ece0] font-medium text-sm rounded border border-[#c49a45]/45 cursor-pointer"
+          >
+            Лист героя и мир
+          </button>
+          {onToggleDiagnostics && (
+            <button
+              type="button"
+              onClick={onToggleDiagnostics}
+              className={`min-h-[44px] w-full px-3 font-medium text-xs rounded border cursor-pointer ${
+                diagnosticsEnabled
+                  ? 'bg-[#2a2315] border-[#c49a45]/60 text-[#facc15]'
+                  : 'bg-[#151923] hover:bg-[#1e2433] border-[#293040] text-[#9e9788]'
+              }`}
+            >
+              Диагностика: {diagnosticsEnabled ? 'Вкл' : 'Выкл'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRestart}
+            className="min-h-[44px] w-full px-3 bg-[#1a1f2b] hover:bg-[#232939] text-[#eae3d2] font-medium text-sm rounded border border-[#2f3647] cursor-pointer"
+          >
+            Начать сектор заново
+          </button>
+          <button
+            type="button"
+            onClick={onTitle}
+            className="min-h-[44px] w-full px-3 bg-[#1a1f2b] hover:bg-[#232939] text-[#c49a45] font-medium text-sm rounded border border-[#2f3647] cursor-pointer"
+          >
+            Главное меню
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 );
