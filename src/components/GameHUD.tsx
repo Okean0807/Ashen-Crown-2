@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Castle, Crosshair, Map, Swords, User, WandSparkles } from 'lucide-react';
 import type { ControlGroupSlot } from '../core/fieldCommands';
 import type { FormationType } from '../core/types';
 import {
@@ -1737,83 +1738,101 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           )}
 
-          {/* Compact Landscape 6-Button Bottom Bar (>= 44x44 px touch targets) */}
+          {/* Compact Landscape 6-Button Icon-Only Bottom Bar (48x48 px touch targets — DEF-11.5-03) */}
           <nav
             aria-label="Нижняя панель управления"
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className="pointer-events-auto grid grid-cols-6 gap-1 bg-[#10131a]/92 border border-[#c49a45]/35 rounded-md p-1 shadow-xl w-[min(436px,calc(100vw-1rem))]"
+            onContextMenu={(e) => e.preventDefault()}
+            className="pointer-events-auto grid grid-cols-6 gap-1 bg-[#10131a]/92 border border-[#c49a45]/35 rounded-md p-1 shadow-xl w-fit select-none"
           >
             <button
               type="button"
+              aria-label="Аватар"
+              aria-pressed={Boolean(selectedHero) && landscapePanel === 'none'}
               onClick={onSelectHero}
-              className="min-h-[44px] min-w-[44px] px-1.5 rounded bg-[#181c26] hover:bg-[#222836] text-xs font-semibold text-[#facc15] cursor-pointer whitespace-nowrap"
+              style={{ WebkitTouchCallout: 'none' }}
+              className={`w-12 h-12 min-w-[48px] min-h-[48px] flex items-center justify-center rounded border cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
+                selectedHero && landscapePanel === 'none'
+                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#d6cfc0] border-[#2a3142]'
+              }`}
             >
-              Аватар
+              <User size={24} strokeWidth={2} aria-hidden="true" />
             </button>
             <button
               type="button"
+              aria-label="Умения"
               aria-pressed={landscapePanel === 'selection'}
               onClick={() =>
                 setLandscapePanel((p) => (p === 'selection' ? 'none' : 'selection'))
               }
-              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              style={{ WebkitTouchCallout: 'none' }}
+              className={`w-12 h-12 min-w-[48px] min-h-[48px] flex items-center justify-center rounded border cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
                 landscapePanel === 'selection'
-                  ? 'bg-[#c49a45] text-[#101218]'
-                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#d6cfc0] border-[#2a3142]'
               }`}
             >
-              Умения
+              <WandSparkles size={24} strokeWidth={2} aria-hidden="true" />
             </button>
             <button
               type="button"
+              aria-label="Армия"
               aria-pressed={landscapePanel === 'army'}
               onClick={() => setLandscapePanel((p) => (p === 'army' ? 'none' : 'army'))}
-              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              style={{ WebkitTouchCallout: 'none' }}
+              className={`w-12 h-12 min-w-[48px] min-h-[48px] flex items-center justify-center rounded border cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
                 landscapePanel === 'army'
-                  ? 'bg-[#c49a45] text-[#101218]'
-                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#d6cfc0] border-[#2a3142]'
               }`}
             >
-              Армия
+              <Swords size={24} strokeWidth={2} aria-hidden="true" />
             </button>
             <button
               type="button"
+              aria-label="Стройка"
               aria-pressed={landscapePanel === 'build'}
               onClick={() => setLandscapePanel((p) => (p === 'build' ? 'none' : 'build'))}
-              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              style={{ WebkitTouchCallout: 'none' }}
+              className={`w-12 h-12 min-w-[48px] min-h-[48px] flex items-center justify-center rounded border cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
                 landscapePanel === 'build'
-                  ? 'bg-[#c49a45] text-[#101218]'
-                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#d6cfc0] border-[#2a3142]'
               }`}
             >
-              Стройка
+              <Castle size={24} strokeWidth={2} aria-hidden="true" />
             </button>
             <button
               type="button"
+              aria-label="Карта"
               aria-pressed={landscapePanel === 'map'}
               onClick={() => setLandscapePanel((p) => (p === 'map' ? 'none' : 'map'))}
-              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              style={{ WebkitTouchCallout: 'none' }}
+              className={`w-12 h-12 min-w-[48px] min-h-[48px] flex items-center justify-center rounded border cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
                 landscapePanel === 'map'
-                  ? 'bg-[#c49a45] text-[#101218]'
-                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#d6cfc0] border-[#2a3142]'
               }`}
             >
-              Карта
+              <Map size={24} strokeWidth={2} aria-hidden="true" />
             </button>
             <button
               type="button"
+              aria-label="Рамка выделения"
               aria-pressed={hud.mobileMode === 'select_box'}
               onClick={() =>
                 onSetMobileMode(hud.mobileMode === 'select_box' ? 'smart' : 'select_box')
               }
-              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              style={{ WebkitTouchCallout: 'none' }}
+              className={`w-12 h-12 min-w-[48px] min-h-[48px] flex items-center justify-center rounded border cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] ${
                 hud.mobileMode === 'select_box'
-                  ? 'bg-[#c49a45] text-[#101218]'
-                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#d6cfc0] border-[#2a3142]'
               }`}
             >
-              Рамка
+              <Crosshair size={24} strokeWidth={2} aria-hidden="true" />
             </button>
           </nav>
         </div>
