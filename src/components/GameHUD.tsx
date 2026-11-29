@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { ControlGroupSlot } from '../core/fieldCommands';
 import type { FormationType } from '../core/types';
 import {
@@ -127,6 +127,32 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const [rightTab, setRightTab] = useState<'build' | 'orders'>('build');
   const [mobileDrawer, setMobileDrawer] = useState<'none' | 'build' | 'map' | 'army'>('none');
   const [mobileGroupAssignMode, setMobileGroupAssignMode] = useState(false);
+  const [landscapePanel, setLandscapePanel] = useState<
+    'none' | 'selection' | 'army' | 'build' | 'map'
+  >('none');
+  const [isCompactLandscape, setIsCompactLandscape] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(max-height: 520px) and (min-width: 560px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(max-height: 520px) and (min-width: 560px)');
+    const handleMediaChange = () => {
+      const matches = mql.matches;
+      setIsCompactLandscape(matches);
+      if (!matches) {
+        setLandscapePanel('none');
+      }
+    };
+    handleMediaChange();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleMediaChange);
+      return () => mql.removeEventListener('change', handleMediaChange);
+    }
+    mql.addListener(handleMediaChange);
+    return () => mql.removeListener(handleMediaChange);
+  }, []);
 
   const currentObj =
     hud.objectives.find((o) => !o.completed) ?? hud.objectives[hud.objectives.length - 1];
@@ -152,14 +178,94 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         /^Аватар пал! Возрождение у Камня Душ/.test(hud.bannerMessage))
   );
 
+  const renderBuildControls = (onAfterAction: () => void) => (
+    <>
+      <div className="grid grid-cols-2 gap-1.5">
+        {BUILD_OPTIONS.map((bt) => {
+          const bp = BUILDING_BLUEPRINTS[bt];
+          return (
+            <button
+              key={bt}
+              type="button"
+              onClick={() => {
+                onToggleBuildMode(bt);
+                onAfterAction();
+              }}
+              className="min-h-[44px] px-2.5 py-1.5 bg-[#181c26] border border-[#2f3647] rounded text-left cursor-pointer"
+            >
+              <div className="text-xs font-semibold text-[#eae3d2]">
+                {BUILDING_LABELS_RU[bt]}
+              </div>
+              <div className="text-[11px] font-mono-num text-[#9e9788]">
+                {bp.cost.wood}Д · {bp.cost.gold}З
+                {bp.cost.stone > 0 ? ` · ${bp.cost.stone}К` : ''}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            onAssignLaborer('wood');
+            onAfterAction();
+          }}
+          className="min-h-[44px] bg-[#1a221c] border border-[#3a543f] rounded text-xs font-medium text-[#a3e635] cursor-pointer"
+        >
+          Лес
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onAssignLaborer('gold');
+            onAfterAction();
+          }}
+          className="min-h-[44px] bg-[#242014] border border-[#6e5a23] rounded text-xs font-medium text-[#facc15] cursor-pointer"
+        >
+          Руда
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onAssignLaborer('stone');
+            onAfterAction();
+          }}
+          className="min-h-[44px] bg-[#1c2128] border border-[#424d5c] rounded text-xs font-medium text-[#cbd5e1] cursor-pointer"
+        >
+          Камень
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between">
-      {/* TOP BAR — 2 responsive rows on mobile (<640px), single clean row on sm+/tablet/desktop (DEF-01, DEF-03, DEF-05) */}
-      <header className="pointer-events-auto flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2 px-2 py-1.5 sm:px-3 lg:px-4 sm:py-2 bg-[#10131a]/96 border-b border-[#c49a45]/30 text-xs">
+      {/* TOP BAR — 2 responsive rows on mobile (<640px), single clean row on sm+/desktop, floating pills in compact landscape (DEF-11.5-02) */}
+      <header
+        className={
+          isCompactLandscape
+            ? 'pointer-events-none flex flex-row items-start justify-between gap-2 px-2 pt-1 text-xs'
+            : 'pointer-events-auto flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2 px-2 py-1.5 sm:px-3 lg:px-4 sm:py-2 bg-[#10131a]/96 border-b border-[#c49a45]/30 text-xs'
+        }
+      >
         {/* Row 1 (mobile) / Left+Right clusters via sm:contents */}
-        <div className="flex items-center justify-between gap-2 min-w-0 sm:contents">
+        <div
+          className={
+            isCompactLandscape
+              ? 'contents'
+              : 'flex items-center justify-between gap-2 min-w-0 sm:contents'
+          }
+        >
           {/* Resources Cluster */}
-          <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 font-mono-num shrink-0 sm:order-1">
+          <div
+            data-hud-pill={isCompactLandscape ? 'resources' : undefined}
+            className={`flex items-center gap-2 sm:gap-3 lg:gap-4 font-mono-num shrink-0 order-1 ${
+              isCompactLandscape
+                ? 'pointer-events-auto px-2.5 py-1.5 rounded-md bg-[#10131a]/92 border border-[#c49a45]/35 shadow-lg'
+                : ''
+            }`}
+          >
             <div className="flex items-center gap-1" title="Золото / Руда">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <circle cx="8" cy="8" r="6" fill="#eab308" stroke="#fef08a" strokeWidth="1.2" />
@@ -179,13 +285,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </svg>
               <span className="font-semibold text-[#cbd5e1]">{hud.resources.stone}</span>
             </div>
-            <div className="hidden sm:flex items-center gap-1 text-[#d6cfc0]" title="Лимит армии">
+            <div
+              className={`${isCompactLandscape ? 'flex' : 'hidden sm:flex'} items-center gap-1 text-[#d6cfc0]`}
+              title="Лимит армии"
+            >
               <span className="text-[#8f8879]">Отр</span>
               <span className="font-semibold">
                 {hud.popUsed}/{hud.popCap}
               </span>
             </div>
-            {v14 && (
+            {v14 && !isCompactLandscape && (
               <div
                 className="hidden lg:flex items-center gap-3 pl-2 border-l border-[#2a3142] text-[11px]"
                 title="Магические показатели и казна Аватара"
@@ -210,14 +319,23 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
 
           {/* System Controls */}
-          <div className="flex items-center gap-1.5 shrink-0 sm:order-3">
+          <div
+            data-hud-pill={isCompactLandscape ? 'system' : undefined}
+            className={`flex items-center gap-1 shrink-0 order-3 ${
+              isCompactLandscape
+                ? 'pointer-events-auto p-0.5 rounded-md bg-[#10131a]/92 border border-[#c49a45]/35 shadow-lg'
+                : 'gap-1.5'
+            }`}
+          >
             <button
               type="button"
               onClick={onOpenV14Slice}
-              className="min-h-[44px] sm:min-h-[34px] px-2.5 py-1 rounded bg-[#1c2231] hover:bg-[#252d42] border border-[#c49a45]/50 text-[#facc15] font-semibold cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+              className={`${
+                isCompactLandscape ? 'min-h-[44px] min-w-[44px]' : 'min-h-[44px] sm:min-h-[34px]'
+              } px-2.5 py-1 rounded bg-[#1c2231] hover:bg-[#252d42] border border-[#c49a45]/50 text-[#facc15] font-semibold cursor-pointer whitespace-nowrap flex items-center gap-1.5`}
             >
-              <span className="hidden lg:inline">Лист героя</span>
-              <span className="lg:hidden">Герой</span>
+              <span className={isCompactLandscape ? 'hidden' : 'hidden lg:inline'}>Лист героя</span>
+              <span className={isCompactLandscape ? 'inline' : 'lg:hidden'}>Герой</span>
               {v14 && v14.unspentTotal > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-[#c49a45] text-[#101218] text-[10px] font-mono-num font-bold leading-none">
                   +{v14.unspentTotal}
@@ -227,45 +345,72 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <button
               type="button"
               onClick={onToggleMute}
-              className="hidden sm:inline-flex items-center min-h-[34px] px-2 lg:px-2.5 py-1 rounded bg-[#181c26] hover:bg-[#222836] border border-[#2d3444] text-[#d6cfc0] cursor-pointer whitespace-nowrap"
+              className={`${
+                isCompactLandscape
+                  ? 'inline-flex min-h-[44px] min-w-[44px]'
+                  : 'hidden sm:inline-flex min-h-[34px]'
+              } items-center justify-center px-2 lg:px-2.5 py-1 rounded bg-[#181c26] hover:bg-[#222836] border border-[#2d3444] text-[#d6cfc0] cursor-pointer whitespace-nowrap`}
             >
               {hud.muted ? 'Без звука' : 'Звук'}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowCombatLog((v) => !v)}
-              className={`hidden sm:inline-flex items-center min-h-[34px] px-2 lg:px-2.5 py-1 rounded border text-xs cursor-pointer whitespace-nowrap ${
-                showCombatLog
-                  ? 'bg-[#242c3e] border-[#c49a45]/60 text-[#facc15]'
-                  : 'bg-[#181c26] hover:bg-[#222836] border-[#2d3444] text-[#d6cfc0]'
-              }`}
-            >
-              Журнал
-            </button>
-            <button
-              type="button"
-              onClick={onSave}
-              className="hidden lg:inline-flex items-center min-h-[34px] px-2.5 py-1 rounded bg-[#181c26] hover:bg-[#222836] border border-[#2d3444] text-[#d6cfc0] cursor-pointer whitespace-nowrap"
-            >
-              Сохранить
-            </button>
+            {!isCompactLandscape && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowCombatLog((v) => !v)}
+                  className={`hidden sm:inline-flex items-center min-h-[34px] px-2 lg:px-2.5 py-1 rounded border text-xs cursor-pointer whitespace-nowrap ${
+                    showCombatLog
+                      ? 'bg-[#242c3e] border-[#c49a45]/60 text-[#facc15]'
+                      : 'bg-[#181c26] hover:bg-[#222836] border-[#2d3444] text-[#d6cfc0]'
+                  }`}
+                >
+                  Журнал
+                </button>
+                <button
+                  type="button"
+                  onClick={onSave}
+                  className="hidden lg:inline-flex items-center min-h-[34px] px-2.5 py-1 rounded bg-[#181c26] hover:bg-[#222836] border border-[#2d3444] text-[#d6cfc0] cursor-pointer whitespace-nowrap"
+                >
+                  Сохранить
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={onPause}
-              className="min-h-[44px] sm:min-h-[34px] px-2.5 py-1 rounded bg-[#181c26] hover:bg-[#222836] border border-[#c49a45]/40 text-[#eae3d2] cursor-pointer whitespace-nowrap"
+              className={`${
+                isCompactLandscape ? 'min-h-[44px] min-w-[44px]' : 'min-h-[44px] sm:min-h-[34px]'
+              } px-2.5 py-1 rounded bg-[#181c26] hover:bg-[#222836] border border-[#c49a45]/40 text-[#eae3d2] cursor-pointer whitespace-nowrap`}
             >
               Меню
             </button>
           </div>
         </div>
 
-        {/* Row 2 (mobile) / Center Objectives cluster (sm+) + Mobile Journal & Army Controls Triggers */}
-        <div className="flex items-center gap-1.5 min-w-0 sm:flex-1 sm:justify-center sm:order-2">
-          <div className="relative flex-1 min-w-0 sm:flex-initial sm:max-w-[230px] lg:max-w-xs">
+        {/* Row 2 (mobile) / Center Objectives cluster (sm+ / compact landscape) + Mobile Journal & Army Controls Triggers */}
+        <div
+          className={`flex items-center gap-1.5 min-w-0 ${
+            isCompactLandscape
+              ? 'pointer-events-none flex-1 justify-center order-2'
+              : 'sm:flex-1 sm:justify-center sm:order-2'
+          }`}
+        >
+          <div
+            data-hud-pill={isCompactLandscape ? 'objectives' : undefined}
+            className={`relative min-w-0 ${
+              isCompactLandscape
+                ? 'pointer-events-auto flex-initial max-w-[180px]'
+                : 'flex-1 sm:flex-initial sm:max-w-[230px] lg:max-w-xs'
+            }`}
+          >
             <button
               type="button"
               onClick={() => setShowObjectives((s) => !s)}
-              className="w-full min-h-[44px] sm:min-h-[34px] flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded bg-[#181c26] hover:bg-[#202634] border border-[#c49a45]/35 text-[#eae3d2] cursor-pointer"
+              className={`w-full ${
+                isCompactLandscape
+                  ? 'min-h-[44px] bg-[#10131a]/92 shadow-lg'
+                  : 'min-h-[44px] sm:min-h-[34px] bg-[#181c26]'
+              } flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded hover:bg-[#202634] border border-[#c49a45]/35 text-[#eae3d2] cursor-pointer`}
             >
               <span className="text-[11px] font-mono-num text-[#c49a45] shrink-0">
                 {completedCount}/{hud.objectives.length}
@@ -274,7 +419,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </button>
 
             {showObjectives && (
-              <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 mt-2 w-[min(18rem,calc(100vw-1rem))] sm:w-80 bg-[#12151e] border border-[#c49a45]/45 rounded-md p-3.5 shadow-2xl z-30">
+              <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 mt-2 w-[min(18rem,calc(100vw-1rem))] sm:w-80 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain touch-pan-y custom-scroll bg-[#12151e] border border-[#c49a45]/45 rounded-md p-3.5 shadow-2xl z-30">
                 <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[#252b38]">
                   <span className="font-display text-sm font-bold text-[#eae3d2]">
                     Задачи сектора
@@ -282,7 +427,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowObjectives(false)}
-                    className="min-h-[36px] px-2 text-xs text-[#9e9788] hover:text-[#eae3d2] cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] px-2 text-xs text-[#9e9788] hover:text-[#eae3d2] cursor-pointer"
                   >
                     Закрыть
                   </button>
@@ -306,28 +451,32 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
 
           {/* Mobile-only compact entry points for Combat Log & Squad Groups/Formations (DEF-03) */}
-          <button
-            type="button"
-            onClick={() => setShowCombatLog((v) => !v)}
-            className={`sm:hidden shrink-0 min-h-[44px] px-2.5 rounded border text-xs font-medium cursor-pointer whitespace-nowrap ${
-              showCombatLog
-                ? 'bg-[#242c3e] border-[#c49a45]/60 text-[#facc15]'
-                : 'bg-[#181c26] border-[#2d3444] text-[#d6cfc0]'
-            }`}
-          >
-            Журнал
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileDrawer((d) => (d === 'army' ? 'none' : 'army'))}
-            className={`md:hidden shrink-0 min-h-[44px] sm:min-h-[34px] px-2.5 rounded border text-xs font-semibold cursor-pointer whitespace-nowrap ${
-              mobileDrawer === 'army'
-                ? 'bg-[#c49a45] border-[#c49a45] text-[#101218]'
-                : 'bg-[#181c26] border-[#c49a45]/40 text-[#eae3d2]'
-            }`}
-          >
-            Строй
-          </button>
+          {!isCompactLandscape && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowCombatLog((v) => !v)}
+                className={`sm:hidden shrink-0 min-h-[44px] px-2.5 rounded border text-xs font-medium cursor-pointer whitespace-nowrap ${
+                  showCombatLog
+                    ? 'bg-[#242c3e] border-[#c49a45]/60 text-[#facc15]'
+                    : 'bg-[#181c26] border-[#2d3444] text-[#d6cfc0]'
+                }`}
+              >
+                Журнал
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileDrawer((d) => (d === 'army' ? 'none' : 'army'))}
+                className={`md:hidden shrink-0 min-h-[44px] sm:min-h-[34px] px-2.5 rounded border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                  mobileDrawer === 'army'
+                    ? 'bg-[#c49a45] border-[#c49a45] text-[#101218]'
+                    : 'bg-[#181c26] border-[#c49a45]/40 text-[#eae3d2]'
+                }`}
+              >
+                Строй
+              </button>
+            </>
+          )}
         </div>
       </header>
 
@@ -400,7 +549,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
-        className="pointer-events-auto fixed right-2 top-[112px] sm:right-2.5 sm:top-14 z-20 flex flex-col items-center gap-1 bg-[#10131a]/96 border border-[#c49a45]/35 rounded-md p-1 shadow-xl"
+        className={`pointer-events-auto fixed z-20 flex flex-col items-center gap-1 bg-[#10131a]/96 border border-[#c49a45]/35 rounded-md p-1 shadow-xl ${
+          isCompactLandscape ? 'right-2 top-[54px]' : 'right-2 top-[112px] sm:right-2.5 sm:top-14'
+        }`}
       >
         <button
           type="button"
@@ -408,7 +559,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           disabled={hud.cameraZoom >= 2.98}
           aria-label="Приблизить"
           title="Приблизить"
-          className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded bg-[#181c26] hover:bg-[#232939] active:scale-95 disabled:opacity-40 text-[#eae3d2] text-base font-bold cursor-pointer"
+          className={`${
+            isCompactLandscape ? 'w-11 h-11' : 'w-11 h-11 md:w-9 md:h-9'
+          } flex items-center justify-center rounded bg-[#181c26] hover:bg-[#232939] active:scale-95 disabled:opacity-40 text-[#eae3d2] text-base font-bold cursor-pointer`}
         >
           +
         </button>
@@ -421,7 +574,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           disabled={hud.cameraZoom <= 1.02}
           aria-label="Отдалить"
           title="Отдалить"
-          className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded bg-[#181c26] hover:bg-[#232939] active:scale-95 disabled:opacity-40 text-[#eae3d2] text-base font-bold cursor-pointer"
+          className={`${
+            isCompactLandscape ? 'w-11 h-11' : 'w-11 h-11 md:w-9 md:h-9'
+          } flex items-center justify-center rounded bg-[#181c26] hover:bg-[#232939] active:scale-95 disabled:opacity-40 text-[#eae3d2] text-base font-bold cursor-pointer`}
         >
           -
         </button>
@@ -430,7 +585,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           onClick={onResetCamera}
           aria-label="Сброс камеры"
           title="Сбросить камеру (R)"
-          className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded bg-[#181c26] hover:bg-[#232939] active:scale-95 border-t border-[#262d3c] text-[#facc15] cursor-pointer"
+          className={`${
+            isCompactLandscape ? 'w-11 h-11' : 'w-11 h-11 md:w-9 md:h-9'
+          } flex items-center justify-center rounded bg-[#181c26] hover:bg-[#232939] active:scale-95 border-t border-[#262d3c] text-[#facc15] cursor-pointer`}
         >
           <svg
             width="16"
@@ -449,7 +606,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </button>
       </div>
 
-      {/* DESKTOP BOTTOM DOCK */}
+      {/* DESKTOP BOTTOM DOCK (disabled in compact smartphone landscape — DEF-11.5-02) */}
+      {!isCompactLandscape && (
       <div className="hidden md:flex items-end justify-between gap-3 p-3 mt-auto">
         {/* Bottom-Left: Minimap + Quick Select + 6 Control Groups (§292.7) */}
         <div className="pointer-events-auto flex flex-col gap-1.5 bg-[#10131a]/96 border border-[#c49a45]/35 rounded-md p-2.5 shadow-xl">
@@ -852,8 +1010,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
         </div>
       </div>
+      )}
 
-      {/* MOBILE RESPONSIVE BOTTOM BAR & DRAWERS (< 768px) */}
+      {/* MOBILE RESPONSIVE BOTTOM BAR & DRAWERS (< 768px portrait — disabled in compact landscape) */}
+      {!isCompactLandscape && (
       <div className="md:hidden flex flex-col gap-2 p-2 mt-auto">
         {mobileDrawer === 'none' &&
           (selectedHero || selectedBld || hud.selectedUnits.length > 0) && (
@@ -1011,62 +1171,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 Закрыть
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {BUILD_OPTIONS.map((bt) => {
-                const bp = BUILDING_BLUEPRINTS[bt];
-                return (
-                  <button
-                    key={bt}
-                    type="button"
-                    onClick={() => {
-                      onToggleBuildMode(bt);
-                      setMobileDrawer('none');
-                    }}
-                    className="min-h-[46px] p-2 bg-[#181c26] border border-[#2f3647] rounded text-left"
-                  >
-                    <div className="text-xs font-semibold text-[#eae3d2]">
-                      {BUILDING_LABELS_RU[bt]}
-                    </div>
-                    <div className="text-[11px] font-mono-num text-[#9e9788]">
-                      {bp.cost.wood}Д · {bp.cost.gold}З
-                      {bp.cost.stone > 0 ? ` · ${bp.cost.stone}К` : ''}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onAssignLaborer('wood');
-                  setMobileDrawer('none');
-                }}
-                className="min-h-[44px] bg-[#1a221c] border border-[#3a543f] rounded text-xs font-medium text-[#a3e635]"
-              >
-                Лес
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onAssignLaborer('gold');
-                  setMobileDrawer('none');
-                }}
-                className="min-h-[44px] bg-[#242014] border border-[#6e5a23] rounded text-xs font-medium text-[#facc15]"
-              >
-                Руда
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onAssignLaborer('stone');
-                  setMobileDrawer('none');
-                }}
-                className="min-h-[44px] bg-[#1c2128] border border-[#424d5c] rounded text-xs font-medium text-[#cbd5e1]"
-              >
-                Камень
-              </button>
-            </div>
+            {renderBuildControls(() => setMobileDrawer('none'))}
           </div>
         )}
 
@@ -1290,6 +1395,429 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </button>
         </div>
       </div>
+      )}
+
+      {/* COMPACT SMARTPHONE LANDSCAPE HUD ((max-height: 520px) and (min-width: 560px) — DEF-11.5-02) */}
+      {isCompactLandscape && (
+        <div
+          data-testid="compact-landscape-hud"
+          className="flex flex-col items-center gap-1.5 px-2 pb-1.5 mt-auto"
+        >
+          {/* Single Active Collapsible Drawer (none | selection | army | build | map) */}
+          {landscapePanel !== 'none' && (
+            <div
+              data-landscape-panel={landscapePanel}
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              className="pointer-events-auto w-[min(430px,calc(100vw-6.5rem))] max-h-[calc(100dvh-116px)] bg-[#10131a]/96 border border-[#c49a45]/45 rounded-md shadow-2xl overflow-hidden flex flex-col"
+            >
+              {/* Fixed Drawer Header with always-visible Закрыть button */}
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#151924] border-b border-[#262d3d] shrink-0">
+                <span className="font-display text-sm font-bold text-[#eae3d2] truncate">
+                  {landscapePanel === 'selection'
+                    ? selectedHero
+                      ? `Аватар · Ур.${selectedHero.level ?? 1}`
+                      : selectedBld
+                      ? BUILDING_LABELS_RU[selectedBld.type]
+                      : hud.selectedUnits.length > 0
+                      ? `Выбрано: ${hud.selectedUnits.length}`
+                      : 'Умения и выбор'
+                    : landscapePanel === 'army'
+                    ? 'Армия, группы и строй'
+                    : landscapePanel === 'build'
+                    ? 'Строительство и добыча'
+                    : 'Карта сектора'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLandscapePanel('none')}
+                  aria-label="Закрыть панель"
+                  className="min-h-[44px] min-w-[44px] px-3 bg-[#1a1f2b] hover:bg-[#252c3c] border border-[#c49a45]/45 rounded text-xs font-semibold text-[#f2ece0] cursor-pointer shrink-0"
+                >
+                  Закрыть
+                </button>
+              </div>
+
+              {/* Scrollable Drawer Body (touch-pan-y overrides global touch-action: none) */}
+              <div className="p-2.5 overflow-y-auto overscroll-contain touch-pan-y custom-scroll flex flex-col gap-2">
+                {landscapePanel === 'selection' && (
+                  <>
+                    {selectedHero ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[#cbd5e1]">
+                              HP {Math.ceil(selectedHero.hp)}/{selectedHero.maxHp}
+                            </span>
+                            {v14 && (
+                              <span className="text-[#38bdf8]">
+                                MP {v14.heroMana}/{v14.heroMaxMana}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenInventory();
+                              setLandscapePanel('none');
+                            }}
+                            className="min-h-[44px] min-w-[44px] px-3 bg-[#1d2230] border border-[#c49a45]/50 rounded text-xs font-semibold text-[#eae3d2] whitespace-nowrap cursor-pointer"
+                          >
+                            Рюкзак ({v14?.corePartyInventory.length ?? hud.inventory.length})
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={(selectedHero.cleaveCooldown ?? 0) > 0}
+                            onClick={onHeroCleave}
+                            className="min-h-[44px] px-2 bg-[#7f1d1d] disabled:opacity-45 rounded text-xs font-semibold text-white cursor-pointer"
+                          >
+                            {(selectedHero.cleaveCooldown ?? 0) > 0
+                              ? `${Math.ceil(selectedHero.cleaveCooldown ?? 0)}с`
+                              : 'Удар'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={(selectedHero.rallyCooldown ?? 0) > 0}
+                            onClick={onHeroRally}
+                            className="min-h-[44px] px-2 bg-[#1e3a8a] disabled:opacity-45 rounded text-xs font-semibold text-white cursor-pointer"
+                          >
+                            Клич
+                          </button>
+                          {v14?.spells.map((sp) => (
+                            <button
+                              key={sp.spellId}
+                              type="button"
+                              disabled={!sp.canCast}
+                              onClick={() => onCastSpell(sp.spellId)}
+                              className={`min-h-[44px] px-2 disabled:opacity-40 rounded text-xs font-semibold text-white truncate cursor-pointer ${
+                                sp.school === 'elemental'
+                                  ? 'bg-[#9a3412]'
+                                  : sp.school === 'life'
+                                  ? 'bg-[#166534]'
+                                  : 'bg-[#3b0764]'
+                              }`}
+                            >
+                              {sp.nameRu.split(' ')[0]}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : selectedBld && selectedBldBp ? (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#eae3d2]">
+                            {BUILDING_LABELS_RU[selectedBld.type]}
+                          </span>
+                          <span className="font-mono-num text-[#cbd5e1]">
+                            {!selectedBld.constructed
+                              ? `${Math.round(selectedBld.buildProgress * 100)}%`
+                              : `${Math.ceil(selectedBld.hp)}/${selectedBld.maxHp} HP`}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedBld.constructed &&
+                            selectedBld.faction === 'human' &&
+                            selectedBld.hp < selectedBld.maxHp && (
+                              <button
+                                type="button"
+                                onClick={() => onRepairBuilding(selectedBld.id)}
+                                className="min-h-[44px] px-3 bg-[#1e2d1f] border border-[#84cc16]/55 rounded text-xs font-semibold text-[#bef264] cursor-pointer"
+                              >
+                                Ремонт (15Д)
+                              </button>
+                            )}
+                          {selectedBld.constructed &&
+                            selectedBldBp.trains &&
+                            selectedBldBp.trains.map((uType) => {
+                              const ubp = UNIT_BLUEPRINTS[uType];
+                              return (
+                                <button
+                                  key={uType}
+                                  type="button"
+                                  onClick={() => onTrainUnit(selectedBld.id, uType)}
+                                  className="min-h-[44px] px-3 bg-[#1c2333] border border-[#c49a45]/45 rounded text-xs font-semibold text-[#eae3d2] cursor-pointer"
+                                >
+                                  +{UNIT_LABELS_RU[uType]} ({ubp.cost.gold}З)
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    ) : hud.selectedUnits.length > 0 ? (
+                      <div className="flex flex-col gap-2">
+                        <div className="text-xs text-[#cbd5e1]">
+                          {singleUnit
+                            ? `${UNIT_LABELS_RU[singleUnit.type]} · ${Math.ceil(singleUnit.hp)}/${singleUnit.maxHp} HP`
+                            : `Выбрано юнитов: ${hud.selectedUnits.length}`}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSetMobileMode(hud.mobileMode === 'attack' ? 'smart' : 'attack');
+                              setLandscapePanel('none');
+                            }}
+                            className={`min-h-[44px] px-3 rounded text-xs font-semibold cursor-pointer ${
+                              hud.mobileMode === 'attack'
+                                ? 'bg-[#991b1b] text-white'
+                                : 'bg-[#1a1f2b] border border-[#323a4d] text-[#fca5a5]'
+                            }`}
+                          >
+                            {hud.mobileMode === 'attack' ? 'Укажите цель' : 'Атака'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onCommand('follow_hero');
+                              setLandscapePanel('none');
+                            }}
+                            className="min-h-[44px] px-3 bg-[#1a1f2b] border border-[#323a4d] rounded text-xs font-semibold text-[#eae3d2] cursor-pointer"
+                          >
+                            За Аватаром
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        <span className="text-xs text-[#9e9788]">
+                          Выберите Аватара, юнита или здание на поле боя.
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={onSelectHero}
+                            className="min-h-[44px] px-3 bg-[#1a202c] border border-[#c49a45]/45 rounded text-xs font-semibold text-[#facc15] cursor-pointer"
+                          >
+                            Выбрать Аватара
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onSelectArmy}
+                            className="min-h-[44px] px-3 bg-[#1a202c] border border-[#323a4d] rounded text-xs font-semibold text-[#eae3d2] cursor-pointer"
+                          >
+                            Выбрать армию
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {landscapePanel === 'army' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onSelectArmy}
+                        className="min-h-[44px] px-3 bg-[#1a202c] border border-[#c49a45]/45 rounded text-xs font-semibold text-[#facc15] cursor-pointer"
+                      >
+                        Выбрать всю армию
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileGroupAssignMode((m) => !m)}
+                        className={`min-h-[44px] px-3 rounded text-xs font-semibold border cursor-pointer ${
+                          mobileGroupAssignMode
+                            ? 'bg-[#c49a45] text-[#101218] border-[#c49a45]'
+                            : 'bg-[#181c26] text-[#d6cfc0] border-[#2e3545]'
+                        }`}
+                      >
+                        Группы: {mobileGroupAssignMode ? 'Назначить' : 'Выбрать'}
+                      </button>
+                    </div>
+                    {v14 && (
+                      <>
+                        <div className="grid grid-cols-6 gap-1.5">
+                          {CONTROL_SLOTS.map((slot) => {
+                            const count = v14.controlGroupCounts[slot] ?? 0;
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                aria-label={
+                                  mobileGroupAssignMode
+                                    ? `Назначить группу ${slot}`
+                                    : `Выбрать группу ${slot}`
+                                }
+                                onClick={() => {
+                                  if (mobileGroupAssignMode) {
+                                    onAssignControlGroup(slot);
+                                    setMobileGroupAssignMode(false);
+                                  } else {
+                                    onRecallControlGroup(slot);
+                                  }
+                                }}
+                                className={`min-h-[44px] rounded border text-xs font-mono-num font-semibold cursor-pointer ${
+                                  count > 0
+                                    ? 'bg-[#1f2636] border-[#c49a45]/60 text-[#facc15]'
+                                    : 'bg-[#151922] border-[#262d3c] text-[#8f96a8]'
+                                }`}
+                              >
+                                {slot}
+                                {count > 0 ? `(${count})` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {FORMATIONS.map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              disabled={!v14.canUseFormation}
+                              title={v14.formationReasonRu ?? `Построение: ${f.label}`}
+                              onClick={() => onSetFormation(f.id)}
+                              className={`min-h-[44px] px-2 rounded text-xs font-semibold border disabled:opacity-40 cursor-pointer ${
+                                v14.activeFormation === f.id
+                                  ? 'bg-[#c49a45] text-[#101218] border-[#c49a45]'
+                                  : 'bg-[#181c26] text-[#d6cfc0] border-[#2e3545]'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCommand('follow_hero');
+                          setLandscapePanel('none');
+                        }}
+                        className="min-h-[44px] px-2 bg-[#181c26] border border-[#2f3647] rounded text-xs font-medium text-[#eae3d2] cursor-pointer"
+                      >
+                        За Аватаром
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCommand('attack_move_forward');
+                          setLandscapePanel('none');
+                        }}
+                        className="min-h-[44px] px-2 bg-[#2a1719] border border-[#7f1d1d] rounded text-xs font-medium text-[#fca5a5] cursor-pointer"
+                      >
+                        На восток
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCommand('stop');
+                          setLandscapePanel('none');
+                        }}
+                        className="min-h-[44px] px-2 bg-[#181c26] border border-[#2f3647] rounded text-xs font-medium text-[#eae3d2] cursor-pointer"
+                      >
+                        Удерживать
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {landscapePanel === 'build' &&
+                  renderBuildControls(() => setLandscapePanel('none'))}
+
+                {landscapePanel === 'map' && (
+                  <div className="flex justify-center py-0.5">
+                    <canvas
+                      ref={mobileMinimapRef}
+                      width={148}
+                      height={148}
+                      onPointerDown={handleMinimapPointer}
+                      onPointerMove={(e) => {
+                        if (e.buttons === 1) handleMinimapPointer(e);
+                      }}
+                      className="w-[148px] h-[148px] rounded border border-[#2a3140] cursor-crosshair block"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Compact Landscape 6-Button Bottom Bar (>= 44x44 px touch targets) */}
+          <nav
+            aria-label="Нижняя панель управления"
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            className="pointer-events-auto grid grid-cols-6 gap-1 bg-[#10131a]/92 border border-[#c49a45]/35 rounded-md p-1 shadow-xl w-[min(436px,calc(100vw-1rem))]"
+          >
+            <button
+              type="button"
+              onClick={onSelectHero}
+              className="min-h-[44px] min-w-[44px] px-1.5 rounded bg-[#181c26] hover:bg-[#222836] text-xs font-semibold text-[#facc15] cursor-pointer whitespace-nowrap"
+            >
+              Аватар
+            </button>
+            <button
+              type="button"
+              aria-pressed={landscapePanel === 'selection'}
+              onClick={() =>
+                setLandscapePanel((p) => (p === 'selection' ? 'none' : 'selection'))
+              }
+              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                landscapePanel === 'selection'
+                  ? 'bg-[#c49a45] text-[#101218]'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+              }`}
+            >
+              Умения
+            </button>
+            <button
+              type="button"
+              aria-pressed={landscapePanel === 'army'}
+              onClick={() => setLandscapePanel((p) => (p === 'army' ? 'none' : 'army'))}
+              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                landscapePanel === 'army'
+                  ? 'bg-[#c49a45] text-[#101218]'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+              }`}
+            >
+              Армия
+            </button>
+            <button
+              type="button"
+              aria-pressed={landscapePanel === 'build'}
+              onClick={() => setLandscapePanel((p) => (p === 'build' ? 'none' : 'build'))}
+              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                landscapePanel === 'build'
+                  ? 'bg-[#c49a45] text-[#101218]'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+              }`}
+            >
+              Стройка
+            </button>
+            <button
+              type="button"
+              aria-pressed={landscapePanel === 'map'}
+              onClick={() => setLandscapePanel((p) => (p === 'map' ? 'none' : 'map'))}
+              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                landscapePanel === 'map'
+                  ? 'bg-[#c49a45] text-[#101218]'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+              }`}
+            >
+              Карта
+            </button>
+            <button
+              type="button"
+              aria-pressed={hud.mobileMode === 'select_box'}
+              onClick={() =>
+                onSetMobileMode(hud.mobileMode === 'select_box' ? 'smart' : 'select_box')
+              }
+              className={`min-h-[44px] min-w-[44px] px-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                hud.mobileMode === 'select_box'
+                  ? 'bg-[#c49a45] text-[#101218]'
+                  : 'bg-[#181c26] hover:bg-[#222836] text-[#eae3d2]'
+              }`}
+            >
+              Рамка
+            </button>
+          </nav>
+        </div>
+      )}
     </div>
   );
 };
