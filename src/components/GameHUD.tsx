@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Backpack,
   BookmarkPlus,
@@ -15,6 +16,7 @@ import {
   GripHorizontal,
   Hammer,
   HeartPulse,
+  Layers,
   Map,
   Minus,
   Mountain,
@@ -163,14 +165,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const [showCombatLog, setShowCombatLog] = useState(false);
   const [rightTab, setRightTab] = useState<'build' | 'orders'>('build');
   const [mobileDrawer, setMobileDrawer] = useState<'none' | 'build' | 'map' | 'army'>('none');
+  const [portraitWorkerPicker, setPortraitWorkerPicker] = useState(false);
   const [mobileGroupAssignMode, setMobileGroupAssignMode] = useState(false);
   const [landscapePanel, setLandscapePanel] = useState<
     'none' | 'selection' | 'army' | 'build' | 'map'
   >('none');
+  const [landscapeArmyGroupsOpen, setLandscapeArmyGroupsOpen] = useState(false);
   const [isCompactLandscape, setIsCompactLandscape] = useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
     return window.matchMedia('(max-height: 520px) and (min-width: 560px)').matches;
   });
+
+  useEffect(() => {
+    if (mobileDrawer !== 'build') setPortraitWorkerPicker(false);
+  }, [mobileDrawer]);
+
+  useEffect(() => {
+    if (landscapePanel !== 'army') setLandscapeArmyGroupsOpen(false);
+  }, [landscapePanel]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -215,108 +227,181 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         /^Аватар пал! Возрождение у Камня Душ/.test(hud.bannerMessage))
   );
 
-  const renderMicroBuildContent = (onClose: () => void) => (
-    <>
-      {/* Row 1: Four building options in one horizontal row with primary 20×20 icons + compact BUILDING_BLUEPRINTS cost strips */}
-      <div className="grid grid-cols-4 gap-1">
-        {BUILD_OPTIONS.map((bt) => {
-          const bp = BUILDING_BLUEPRINTS[bt];
-          const active = hud.buildMode === bt;
-          const affordable =
-            hud.resources.gold >= bp.cost.gold &&
-            hud.resources.wood >= bp.cost.wood &&
-            hud.resources.stone >= bp.cost.stone;
-          const BuildIcon =
-            bt === 'barracks'
-              ? Tent
-              : bt === 'archer_range'
-              ? BowArrow
-              : bt === 'farm'
-              ? Wheat
-              : BrickWallShield;
-          return (
-            <button
-              key={bt}
-              type="button"
-              aria-pressed={active}
-              aria-label={`${BUILDING_LABELS_RU[bt]} (${bp.cost.wood} дерева, ${bp.cost.gold} золота${bp.cost.stone > 0 ? `, ${bp.cost.stone} камня` : ''})`}
-              onClick={() => {
-                onToggleBuildMode(active ? null : bt);
-                onClose();
-              }}
-              style={{ WebkitTouchCallout: 'none' }}
-              className={`min-w-[68px] min-h-[50px] px-1 py-1 flex flex-col items-center justify-center gap-1 rounded border transition-colors cursor-pointer ${
+  const renderBuildingButton = (
+    bt: BuildingType,
+    onAfterSelect: () => void,
+    isPortraitBar: boolean
+  ) => {
+    const bp = BUILDING_BLUEPRINTS[bt];
+    const active = hud.buildMode === bt;
+    const affordable =
+      hud.resources.gold >= bp.cost.gold &&
+      hud.resources.wood >= bp.cost.wood &&
+      hud.resources.stone >= bp.cost.stone;
+    const BuildIcon =
+      bt === 'barracks'
+        ? Tent
+        : bt === 'archer_range'
+        ? BowArrow
+        : bt === 'farm'
+        ? Wheat
+        : BrickWallShield;
+    return (
+      <button
+        key={bt}
+        type="button"
+        aria-pressed={active}
+        aria-label={`${BUILDING_LABELS_RU[bt]} (${bp.cost.wood} дерева, ${bp.cost.gold} золота${bp.cost.stone > 0 ? `, ${bp.cost.stone} камня` : ''})`}
+        onClick={() => {
+          onToggleBuildMode(active ? null : bt);
+          onAfterSelect();
+        }}
+        style={{ WebkitTouchCallout: 'none' }}
+        className={`${
+          isPortraitBar ? 'min-w-[44px] min-h-[48px] px-1 py-1' : 'min-w-[74px] min-h-[48px] px-1 py-0.5'
+        } flex flex-col items-center justify-center gap-0.5 rounded border transition-colors cursor-pointer ${
+          active
+            ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
+            : affordable
+            ? 'bg-[#181c26]/95 hover:bg-[#222836] text-[#eae3d2] border-[#2f3647]'
+            : 'bg-[#141720]/90 border-[#252a36] text-[#8f96a8] opacity-55'
+        }`}
+      >
+        <BuildIcon size={20} strokeWidth={2} aria-hidden="true" />
+        <span
+          className="flex items-center justify-center gap-1 text-[9.5px] font-mono-num leading-none whitespace-nowrap"
+          aria-hidden="true"
+        >
+          {bp.cost.wood > 0 && (
+            <span
+              className={`inline-flex items-center gap-px ${
                 active
-                  ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
-                  : affordable
-                  ? 'bg-[#181c26]/95 hover:bg-[#222836] text-[#eae3d2] border-[#2f3647]'
-                  : 'bg-[#141720]/90 border-[#252a36] text-[#8f96a8] opacity-55'
+                  ? 'text-[#101218]'
+                  : hud.resources.wood < bp.cost.wood
+                  ? 'text-[#f87171]'
+                  : 'text-[#a3e635]'
               }`}
             >
-              <BuildIcon size={20} strokeWidth={2} aria-hidden="true" />
-              <span
-                className="flex items-center justify-center gap-1 text-[9px] font-mono-num leading-none whitespace-nowrap"
-                aria-hidden="true"
-              >
-                {bp.cost.wood > 0 && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 ${
-                      active
-                        ? 'text-[#101218]'
-                        : hud.resources.wood < bp.cost.wood
-                        ? 'text-[#f87171]'
-                        : 'text-[#a3e635]'
-                    }`}
-                  >
-                    <Trees size={8} strokeWidth={2.2} />
-                    {bp.cost.wood}
-                  </span>
-                )}
-                {bp.cost.gold > 0 && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 ${
-                      active
-                        ? 'text-[#101218]'
-                        : hud.resources.gold < bp.cost.gold
-                        ? 'text-[#f87171]'
-                        : 'text-[#facc15]'
-                    }`}
-                  >
-                    <Gem size={8} strokeWidth={2.2} />
-                    {bp.cost.gold}
-                  </span>
-                )}
-                {bp.cost.stone > 0 && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 ${
-                      active
-                        ? 'text-[#101218]'
-                        : hud.resources.stone < bp.cost.stone
-                        ? 'text-[#f87171]'
-                        : 'text-[#cbd5e1]'
-                    }`}
-                  >
-                    <Mountain size={8} strokeWidth={2.2} />
-                    {bp.cost.stone}
-                  </span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {/* Row 2: Compact resource assignment row + inline unobtrusive 44×44 close control */}
-      <div className="flex items-center justify-between gap-1 pt-1 border-t border-[#232938]/80">
+              <Trees size={8} strokeWidth={2.2} />
+              {bp.cost.wood}
+            </span>
+          )}
+          {bp.cost.gold > 0 && (
+            <span
+              className={`inline-flex items-center gap-px ${
+                active
+                  ? 'text-[#101218]'
+                  : hud.resources.gold < bp.cost.gold
+                  ? 'text-[#f87171]'
+                  : 'text-[#facc15]'
+              }`}
+            >
+              <Gem size={8} strokeWidth={2.2} />
+              {bp.cost.gold}
+            </span>
+          )}
+          {bp.cost.stone > 0 && (
+            <span
+              className={`inline-flex items-center gap-px ${
+                active
+                  ? 'text-[#101218]'
+                  : hud.resources.stone < bp.cost.stone
+                  ? 'text-[#f87171]'
+                  : 'text-[#cbd5e1]'
+              }`}
+            >
+              <Mountain size={8} strokeWidth={2.2} />
+              {bp.cost.stone}
+            </span>
+          )}
+        </span>
+      </button>
+    );
+  };
+
+  /* Landscape Single-Row Construction HUD: [Barracks][Archery][Farm][Tower] | [Wood][Gold][Stone] | [Close] */
+  const renderLandscapeBuildRow = (onClose: () => void) => (
+    <div className="flex items-center gap-1">
+      {BUILD_OPTIONS.map((bt) => renderBuildingButton(bt, onClose, false))}
+      <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
+      <button
+        type="button"
+        aria-label="Добыча: Лес"
+        onClick={() => {
+          onAssignLaborer('wood');
+          onClose();
+        }}
+        style={{ WebkitTouchCallout: 'none' }}
+        className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1a221c]/95 hover:bg-[#233026] border border-[#3a543f] rounded text-[#a3e635] cursor-pointer shrink-0"
+      >
+        <Trees size={20} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Добыча: Руда"
+        onClick={() => {
+          onAssignLaborer('gold');
+          onClose();
+        }}
+        style={{ WebkitTouchCallout: 'none' }}
+        className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#242014]/95 hover:bg-[#332c19] border border-[#6e5a23] rounded text-[#facc15] cursor-pointer shrink-0"
+      >
+        <Gem size={20} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Добыча: Камень"
+        onClick={() => {
+          onAssignLaborer('stone');
+          onClose();
+        }}
+        style={{ WebkitTouchCallout: 'none' }}
+        className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1c2128]/95 hover:bg-[#262d37] border border-[#424d5c] rounded text-[#cbd5e1] cursor-pointer shrink-0"
+      >
+        <Mountain size={20} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Закрыть панель"
+        style={{ WebkitTouchCallout: 'none' }}
+        className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#252c3c] border border-[#c49a45]/40 rounded text-[#d6cfc0] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
+      >
+        <X size={18} strokeWidth={2} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  /* Portrait Minimal Contextual Construction HUD: 4 full-width single-line building buttons + compact floating [Worker][Close] pill */
+  const renderPortraitBuildRow = (onClose: () => void) =>
+    portraitWorkerPicker ? (
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onContextMenu={(e) => e.preventDefault()}
+        className="pointer-events-auto w-full bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1 shadow-xl flex items-center justify-between gap-1 select-none"
+      >
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setPortraitWorkerPicker(false)}
+            aria-label="Назад к постройкам"
+            style={{ WebkitTouchCallout: 'none' }}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2f3647] rounded text-[#eae3d2] cursor-pointer shrink-0"
+          >
+            <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+          <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
           <button
             type="button"
             aria-label="Добыча: Лес"
             onClick={() => {
               onAssignLaborer('wood');
-              onClose();
+              setPortraitWorkerPicker(false);
             }}
             style={{ WebkitTouchCallout: 'none' }}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1a221c]/95 hover:bg-[#233026] border border-[#3a543f] rounded text-[#a3e635] cursor-pointer"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1a221c]/95 hover:bg-[#233026] border border-[#3a543f] rounded text-[#a3e635] cursor-pointer shrink-0"
           >
             <Trees size={20} strokeWidth={2} aria-hidden="true" />
           </button>
@@ -325,10 +410,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             aria-label="Добыча: Руда"
             onClick={() => {
               onAssignLaborer('gold');
-              onClose();
+              setPortraitWorkerPicker(false);
             }}
             style={{ WebkitTouchCallout: 'none' }}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#242014]/95 hover:bg-[#332c19] border border-[#6e5a23] rounded text-[#facc15] cursor-pointer"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#242014]/95 hover:bg-[#332c19] border border-[#6e5a23] rounded text-[#facc15] cursor-pointer shrink-0"
           >
             <Gem size={20} strokeWidth={2} aria-hidden="true" />
           </button>
@@ -337,17 +422,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             aria-label="Добыча: Камень"
             onClick={() => {
               onAssignLaborer('stone');
-              onClose();
+              setPortraitWorkerPicker(false);
             }}
             style={{ WebkitTouchCallout: 'none' }}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1c2128]/95 hover:bg-[#262d37] border border-[#424d5c] rounded text-[#cbd5e1] cursor-pointer"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1c2128]/95 hover:bg-[#262d37] border border-[#424d5c] rounded text-[#cbd5e1] cursor-pointer shrink-0"
           >
             <Mountain size={20} strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            setPortraitWorkerPicker(false);
+            onClose();
+          }}
           aria-label="Закрыть панель"
           style={{ WebkitTouchCallout: 'none' }}
           className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#252c3c] border border-[#c49a45]/40 rounded text-[#d6cfc0] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
@@ -355,8 +443,43 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <X size={18} strokeWidth={2} aria-hidden="true" />
         </button>
       </div>
-    </>
-  );
+    ) : (
+      <>
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          className="pointer-events-auto w-fit bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-0.5 shadow-lg flex items-center gap-1 select-none"
+        >
+          <button
+            type="button"
+            onClick={() => setPortraitWorkerPicker(true)}
+            aria-label="Назначить рабочих"
+            style={{ WebkitTouchCallout: 'none' }}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1a221c]/95 hover:bg-[#233026] border border-[#3a543f] rounded text-[#a3e635] cursor-pointer"
+          >
+            <Pickaxe size={20} strokeWidth={2} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Закрыть панель"
+            style={{ WebkitTouchCallout: 'none' }}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#252c3c] border border-[#c49a45]/40 rounded text-[#d6cfc0] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
+          >
+            <X size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          className="pointer-events-auto w-full bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1 shadow-xl grid grid-cols-4 gap-1 select-none"
+        >
+          {BUILD_OPTIONS.map((bt) => renderBuildingButton(bt, onClose, true))}
+        </div>
+      </>
+    );
 
   const renderMicroMapContent = (mapSize: number, onClose: () => void) => (
     <div className="flex items-center gap-1.5">
@@ -674,7 +797,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <button
               type="button"
               onClick={() => onToggleBuildMode(null)}
-              className="min-h-[36px] sm:min-h-[28px] px-2.5 py-0.5 bg-[#7f1d1d] hover:bg-[#991b1b] text-white rounded cursor-pointer"
+              className="min-h-[44px] min-w-[44px] px-3 py-1 bg-[#7f1d1d] hover:bg-[#991b1b] text-white rounded cursor-pointer"
             >
               Отмена
             </button>
@@ -701,7 +824,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               type="button"
               onClick={() => setShowCombatLog(false)}
               aria-label="Закрыть журнал боя"
-              className="min-h-[32px] min-w-[32px] text-xs text-[#9e9788] hover:text-[#eae3d2] cursor-pointer"
+              className="min-h-[44px] min-w-[44px] -my-2 -mr-1.5 flex items-center justify-center text-xs text-[#9e9788] hover:text-[#eae3d2] cursor-pointer"
             >
               ✕
             </button>
@@ -1335,12 +1458,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         {mobileDrawer === 'build' && (
           <div
             data-portrait-panel="build"
-            onPointerDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            className="pointer-events-auto bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1.5 shadow-xl flex flex-col gap-1 select-none"
+            className="pointer-events-none flex flex-col items-end gap-1"
           >
-            {renderMicroBuildContent(() => setMobileDrawer('none'))}
+            {renderPortraitBuildRow(() => setMobileDrawer('none'))}
           </div>
         )}
 
@@ -1487,9 +1607,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
-            className="pointer-events-auto w-fit mx-auto bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1.5 shadow-xl select-none"
+            className="pointer-events-auto w-fit mx-auto bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1 shadow-xl select-none"
           >
-            {renderMicroMapContent(136, () => setMobileDrawer('none'))}
+            {renderMicroMapContent(120, () => setMobileDrawer('none'))}
           </div>
         )}
 
@@ -1554,14 +1674,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           data-testid="compact-landscape-hud"
           className="min-h-0 flex flex-col items-center gap-1.5 px-2 pb-1.5 mt-auto"
         >
-          {/* Single Active Contextual Micro HUD Panel (none | selection | army | build | map — DEF-11.5-06) */}
+          {/* Single Active Contextual Single-Row Micro HUD Panel (none | selection | army | build | map — DEF-11.5-07) */}
           {landscapePanel !== 'none' && (
             <div
               data-landscape-panel={landscapePanel}
               onPointerDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
               onContextMenu={(e) => e.preventDefault()}
-              className="pointer-events-auto min-h-0 max-h-full w-fit max-w-[calc(100vw-6rem)] bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1.5 shadow-2xl overflow-y-auto overscroll-contain touch-pan-y custom-scroll flex flex-col gap-1 select-none"
+              className="pointer-events-auto min-h-0 max-h-full w-fit max-w-[calc(100vw-6rem)] bg-[#10131a]/88 backdrop-blur-sm border border-[#c49a45]/40 rounded-lg p-1 shadow-2xl overflow-x-auto overflow-y-auto overscroll-contain touch-pan-y custom-scroll flex flex-col gap-1 select-none"
             >
               {landscapePanel === 'selection' && (
                 <div className="flex items-center gap-1">
@@ -1774,46 +1894,55 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </div>
               )}
 
-              {landscapePanel === 'army' && (
-                <>
-                  {/* Row 1: Control Groups 1–6 + Assign-Group Toggle + Inline Close */}
+              {landscapePanel === 'army' &&
+                (landscapeArmyGroupsOpen && v14 ? (
+                  /* Contextual Control Groups Single Row: [Back] | [1][2][3][4][5][6] | [Assign] | [Close] */
                   <div className="flex items-center gap-1">
-                    {v14 &&
-                      CONTROL_SLOTS.map((slot) => {
-                        const count = v14.controlGroupCounts[slot] ?? 0;
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            aria-label={
-                              mobileGroupAssignMode
-                                ? `Назначить группу ${slot}`
-                                : `Выбрать группу ${slot}`
+                    <button
+                      type="button"
+                      onClick={() => setLandscapeArmyGroupsOpen(false)}
+                      aria-label="Назад к приказам"
+                      style={{ WebkitTouchCallout: 'none' }}
+                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2f3647] rounded text-[#eae3d2] cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                    <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
+                    {CONTROL_SLOTS.map((slot) => {
+                      const count = v14.controlGroupCounts[slot] ?? 0;
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          aria-label={
+                            mobileGroupAssignMode
+                              ? `Назначить группу ${slot}`
+                              : `Выбрать группу ${slot}`
+                          }
+                          onClick={() => {
+                            if (mobileGroupAssignMode) {
+                              onAssignControlGroup(slot);
+                              setMobileGroupAssignMode(false);
+                            } else {
+                              onRecallControlGroup(slot);
                             }
-                            onClick={() => {
-                              if (mobileGroupAssignMode) {
-                                onAssignControlGroup(slot);
-                                setMobileGroupAssignMode(false);
-                              } else {
-                                onRecallControlGroup(slot);
-                              }
-                            }}
-                            style={{ WebkitTouchCallout: 'none' }}
-                            className={`relative w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded border text-xs font-mono-num font-bold cursor-pointer ${
-                              count > 0
-                                ? 'bg-[#1f2636]/95 border-[#c49a45]/70 text-[#facc15]'
-                                : 'bg-[#151922]/90 border-[#262d3c] text-[#8f96a8]'
-                            }`}
-                          >
-                            {slot}
-                            {count > 0 && (
-                              <span className="absolute bottom-0.5 right-0.5 text-[9px] text-[#eae3d2] leading-none">
-                                {count}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
+                          }}
+                          style={{ WebkitTouchCallout: 'none' }}
+                          className={`relative w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded border text-xs font-mono-num font-bold cursor-pointer shrink-0 ${
+                            count > 0
+                              ? 'bg-[#1f2636]/95 border-[#c49a45]/70 text-[#facc15]'
+                              : 'bg-[#151922]/90 border-[#262d3c] text-[#8f96a8]'
+                          }`}
+                        >
+                          {slot}
+                          {count > 0 && (
+                            <span className="absolute bottom-0.5 right-0.5 text-[9px] text-[#eae3d2] leading-none">
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                     <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
                     <button
                       type="button"
@@ -1821,7 +1950,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       onClick={() => setMobileGroupAssignMode((m) => !m)}
                       aria-label="Режим назначения групп"
                       style={{ WebkitTouchCallout: 'none' }}
-                      className={`w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded border cursor-pointer ${
+                      className={`w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded border cursor-pointer shrink-0 ${
                         mobileGroupAssignMode
                           ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
                           : 'bg-[#181c26]/95 hover:bg-[#222836] text-[#d6cfc0] border-[#2e3545]'
@@ -1839,17 +1968,29 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       <X size={18} strokeWidth={2} aria-hidden="true" />
                     </button>
                   </div>
-                  {/* Row 2: Select All Army | 3 Formations | 3 Tactical Orders */}
-                  <div className="flex items-center gap-1 pt-1 border-t border-[#232938]/80">
+                ) : (
+                  /* Primary Army Single Row: [All Army] [Groups] | [Compact][Spread][Line] | [Follow][Attack][Hold] | [Close] */
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={onSelectArmy}
                       aria-label="Выбрать всю армию"
                       style={{ WebkitTouchCallout: 'none' }}
-                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1a202c]/95 hover:bg-[#242c3e] border border-[#c49a45]/45 rounded text-[#facc15] cursor-pointer"
+                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1a202c]/95 hover:bg-[#242c3e] border border-[#c49a45]/45 rounded text-[#facc15] cursor-pointer shrink-0"
                     >
                       <Users size={20} strokeWidth={2} aria-hidden="true" />
                     </button>
+                    {v14 && (
+                      <button
+                        type="button"
+                        onClick={() => setLandscapeArmyGroupsOpen(true)}
+                        aria-label="Группы отряда"
+                        style={{ WebkitTouchCallout: 'none' }}
+                        className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2e3545] rounded text-[#d6cfc0] cursor-pointer shrink-0"
+                      >
+                        <Layers size={20} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    )}
                     <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
                     {v14 &&
                       FORMATIONS.map((f) => {
@@ -1868,7 +2009,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                             aria-pressed={v14.activeFormation === f.id}
                             onClick={() => onSetFormation(f.id)}
                             style={{ WebkitTouchCallout: 'none' }}
-                            className={`w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded border disabled:opacity-40 cursor-pointer ${
+                            className={`w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded border disabled:opacity-40 cursor-pointer shrink-0 ${
                               v14.activeFormation === f.id
                                 ? 'bg-[#c49a45] text-[#101218] border-[#facc15]/80'
                                 : 'bg-[#181c26]/95 hover:bg-[#222836] text-[#d6cfc0] border-[#2e3545]'
@@ -1887,7 +2028,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       }}
                       aria-label="Следовать за Аватаром"
                       style={{ WebkitTouchCallout: 'none' }}
-                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2f3647] rounded text-[#eae3d2] cursor-pointer"
+                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2f3647] rounded text-[#eae3d2] cursor-pointer shrink-0"
                     >
                       <Footprints size={20} strokeWidth={2} aria-hidden="true" />
                     </button>
@@ -1899,7 +2040,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       }}
                       aria-label="Атака на восток"
                       style={{ WebkitTouchCallout: 'none' }}
-                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#2a1719]/95 hover:bg-[#3b1e21] border border-[#7f1d1d] rounded text-[#fca5a5] cursor-pointer"
+                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#2a1719]/95 hover:bg-[#3b1e21] border border-[#7f1d1d] rounded text-[#fca5a5] cursor-pointer shrink-0"
                     >
                       <ArrowRight size={20} strokeWidth={2} aria-hidden="true" />
                     </button>
@@ -1911,19 +2052,28 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       }}
                       aria-label="Удерживать позицию"
                       style={{ WebkitTouchCallout: 'none' }}
-                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2f3647] rounded text-[#eae3d2] cursor-pointer"
+                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#222836] border border-[#2f3647] rounded text-[#eae3d2] cursor-pointer shrink-0"
                     >
                       <Shield size={20} strokeWidth={2} aria-hidden="true" />
                     </button>
+                    <div className="w-px h-7 bg-[#262d3d] mx-0.5 shrink-0" aria-hidden="true" />
+                    <button
+                      type="button"
+                      onClick={() => setLandscapePanel('none')}
+                      aria-label="Закрыть панель"
+                      style={{ WebkitTouchCallout: 'none' }}
+                      className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#181c26]/95 hover:bg-[#252c3c] border border-[#c49a45]/40 rounded text-[#d6cfc0] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15]"
+                    >
+                      <X size={18} strokeWidth={2} aria-hidden="true" />
+                    </button>
                   </div>
-                </>
-              )}
+                ))}
 
               {landscapePanel === 'build' &&
-                renderMicroBuildContent(() => setLandscapePanel('none'))}
+                renderLandscapeBuildRow(() => setLandscapePanel('none'))}
 
               {landscapePanel === 'map' &&
-                renderMicroMapContent(112, () => setLandscapePanel('none'))}
+                renderMicroMapContent(104, () => setLandscapePanel('none'))}
             </div>
           )}
 
