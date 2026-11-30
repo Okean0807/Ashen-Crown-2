@@ -10,12 +10,10 @@ import {
   Crosshair,
   Expand,
   Flag,
-  Flame,
   Footprints,
   Gem,
   GripHorizontal,
   Hammer,
-  HeartPulse,
   Layers,
   Map,
   Minus,
@@ -24,9 +22,6 @@ import {
   Plus,
   Shield,
   Shrink,
-  Skull,
-  Snowflake,
-  Sparkles,
   Sword,
   Swords,
   Tent,
@@ -36,8 +31,13 @@ import {
   WandSparkles,
   Wheat,
   X,
-  Zap,
 } from 'lucide-react';
+import {
+  getSpellIcon,
+  HUD_COMBAT_ACTION_ICONS,
+  HUD_NAV_ICONS,
+  HUD_OTHER_ACTION_ICONS,
+} from './hudIconMap';
 import type { ControlGroupSlot } from '../core/fieldCommands';
 import type { FormationType } from '../core/types';
 import {
@@ -1318,8 +1318,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <div className="pointer-events-auto bg-[#10131a]/96 border border-[#c49a45]/40 rounded-md p-2 flex flex-col gap-2">
               {selectedHero ? (
                 <>
-                  <div className="flex items-center justify-between text-xs font-mono-num">
-                    <div>
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+                    <div className="min-w-0 truncate">
                       <span className="font-display font-bold text-[#facc15] mr-1.5">
                         Аватар Ур.{selectedHero.level ?? 1}
                       </span>
@@ -1335,47 +1335,79 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <button
                       type="button"
                       onClick={onOpenInventory}
-                      className="min-h-[44px] px-2.5 bg-[#1d2230] border border-[#c49a45]/50 rounded text-xs font-semibold text-[#eae3d2] whitespace-nowrap"
+                      aria-label={`Рюкзак (${v14?.corePartyInventory.length ?? hud.inventory.length})`}
+                      className="min-h-[44px] px-2.5 bg-[#1d2230] border border-[#c49a45]/50 rounded text-xs font-semibold text-[#eae3d2] whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                     >
-                      Рюкзак ({v14?.corePartyInventory.length ?? hud.inventory.length})
+                      <HUD_OTHER_ACTION_ICONS.inventory.icon
+                        size={15}
+                        strokeWidth={2}
+                        className="text-[#facc15] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Рюкзак ({v14?.corePartyInventory.length ?? hud.inventory.length})</span>
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-1">
+                  <div className="grid grid-cols-3 gap-1">
                     <button
                       type="button"
                       disabled={(selectedHero.cleaveCooldown ?? 0) > 0}
                       onClick={onHeroCleave}
-                      className="flex-1 min-w-[60px] min-h-[44px] px-1.5 bg-[#7f1d1d] disabled:opacity-45 rounded text-[11px] font-semibold text-white"
+                      aria-label="Удар"
+                      className="min-w-[44px] min-h-[44px] px-1.5 bg-[#7f1d1d] hover:bg-[#991b1b] disabled:opacity-45 rounded text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      {(selectedHero.cleaveCooldown ?? 0) > 0
-                        ? `${Math.ceil(selectedHero.cleaveCooldown ?? 0)}с`
-                        : 'Удар'}
+                      <HUD_COMBAT_ACTION_ICONS.cleave.icon
+                        size={15}
+                        strokeWidth={2}
+                        className="shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {(selectedHero.cleaveCooldown ?? 0) > 0
+                          ? `${Math.ceil(selectedHero.cleaveCooldown ?? 0)}с`
+                          : 'Удар'}
+                      </span>
                     </button>
                     <button
                       type="button"
                       disabled={(selectedHero.rallyCooldown ?? 0) > 0}
                       onClick={onHeroRally}
-                      className="flex-1 min-w-[60px] min-h-[44px] px-1.5 bg-[#1e3a8a] disabled:opacity-45 rounded text-[11px] font-semibold text-white"
+                      aria-label="Боевой клич"
+                      className="min-w-[44px] min-h-[44px] px-1.5 bg-[#1e3a8a] hover:bg-[#2549ab] disabled:opacity-45 rounded text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      Клич
+                      <HUD_COMBAT_ACTION_ICONS.rally.icon
+                        size={15}
+                        strokeWidth={2}
+                        className="shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {(selectedHero.rallyCooldown ?? 0) > 0
+                          ? `${Math.ceil(selectedHero.rallyCooldown ?? 0)}с`
+                          : 'Клич'}
+                      </span>
                     </button>
-                    {v14?.spells.map((sp) => (
-                      <button
-                        key={sp.spellId}
-                        type="button"
-                        disabled={!sp.canCast}
-                        onClick={() => onCastSpell(sp.spellId)}
-                        className={`flex-1 min-w-[66px] min-h-[44px] px-1.5 disabled:opacity-40 rounded text-[10px] font-semibold text-white truncate ${
-                          sp.school === 'elemental'
-                            ? 'bg-[#9a3412]'
-                            : sp.school === 'life'
-                            ? 'bg-[#166534]'
-                            : 'bg-[#3b0764]'
-                        }`}
-                      >
-                        {sp.nameRu.split(' ')[0]}
-                      </button>
-                    ))}
+                    {v14?.spells.map((sp) => {
+                      const SpellIcon = getSpellIcon(sp.spellId);
+                      return (
+                        <button
+                          key={sp.spellId}
+                          type="button"
+                          disabled={!sp.canCast}
+                          onClick={() => onCastSpell(sp.spellId)}
+                          aria-label={sp.nameRu}
+                          className={`min-w-[44px] min-h-[44px] px-1.5 disabled:opacity-40 rounded text-[10px] font-semibold text-white inline-flex items-center justify-center gap-1 cursor-pointer ${
+                            sp.school === 'elemental'
+                              ? 'bg-[#9a3412] hover:bg-[#c2410c]'
+                              : sp.school === 'life'
+                              ? 'bg-[#166534] hover:bg-[#15803d]'
+                              : 'bg-[#3b0764] hover:bg-[#581c87]'
+                          }`}
+                        >
+                          <SpellIcon size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{sp.nameRu.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </>
               ) : selectedBld && selectedBldBp ? (
@@ -1401,23 +1433,40 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         <button
                           type="button"
                           onClick={() => onRepairBuilding(selectedBld.id)}
-                          className="min-h-[44px] px-2.5 bg-[#1e2d1f] border border-[#84cc16]/55 rounded text-xs font-semibold text-[#bef264]"
+                          aria-label="Ремонт постройки (15 древесины)"
+                          className="min-h-[44px] px-2.5 bg-[#1e2d1f] border border-[#84cc16]/55 rounded text-xs font-semibold text-[#bef264] inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          Ремонт (15Д)
+                          <HUD_OTHER_ACTION_ICONS.repair.icon
+                            size={15}
+                            strokeWidth={2}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>Ремонт (15Д)</span>
                         </button>
                       )}
                     {selectedBld.constructed &&
                       selectedBldBp.trains &&
                       selectedBldBp.trains.map((uType) => {
                         const ubp = UNIT_BLUEPRINTS[uType];
+                        const UnitIcon =
+                          uType === 'swordsman'
+                            ? HUD_OTHER_ACTION_ICONS.train_swordsman.icon
+                            : uType === 'archer'
+                            ? HUD_OTHER_ACTION_ICONS.train_archer.icon
+                            : HUD_OTHER_ACTION_ICONS.train_laborer.icon;
                         return (
                           <button
                             key={uType}
                             type="button"
                             onClick={() => onTrainUnit(selectedBld.id, uType)}
-                            className="min-h-[44px] px-3 bg-[#1c2333] border border-[#c49a45]/45 rounded text-xs font-semibold text-[#eae3d2]"
+                            aria-label={`Нанять: ${UNIT_LABELS_RU[uType]} (${ubp.cost.gold} золота)`}
+                            className="min-h-[44px] px-2.5 bg-[#1c2333] border border-[#c49a45]/45 rounded text-xs font-semibold text-[#eae3d2] inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            +{UNIT_LABELS_RU[uType]} ({ubp.cost.gold}З)
+                            <UnitIcon size={15} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                            <span>
+                              +{UNIT_LABELS_RU[uType]} ({ubp.cost.gold}З)
+                            </span>
                           </button>
                         );
                       })}
@@ -1434,20 +1483,34 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       onClick={() =>
                         onSetMobileMode(hud.mobileMode === 'attack' ? 'smart' : 'attack')
                       }
-                      className={`min-h-[44px] px-3 rounded text-xs font-semibold ${
+                      aria-label={hud.mobileMode === 'attack' ? 'Укажите цель атаки' : 'Атака'}
+                      className={`min-h-[44px] px-2.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                         hud.mobileMode === 'attack'
                           ? 'bg-[#991b1b] text-white'
                           : 'bg-[#1a1f2b] border border-[#323a4d] text-[#fca5a5]'
                       }`}
                     >
-                      {hud.mobileMode === 'attack' ? 'Укажите цель' : 'Атака'}
+                      <HUD_COMBAT_ACTION_ICONS.attack.icon
+                        size={15}
+                        strokeWidth={2}
+                        className="shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{hud.mobileMode === 'attack' ? 'Укажите цель' : 'Атака'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onCommand('follow_hero')}
-                      className="min-h-[44px] px-3 bg-[#1a1f2b] border border-[#323a4d] rounded text-xs font-semibold text-[#eae3d2]"
+                      aria-label="Следовать за Аватаром"
+                      className="min-h-[44px] px-2.5 bg-[#1a1f2b] border border-[#323a4d] rounded text-xs font-semibold text-[#eae3d2] inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      За Аватаром
+                      <HUD_COMBAT_ACTION_ICONS.follow_hero.icon
+                        size={15}
+                        strokeWidth={2}
+                        className="shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>За Аватаром</span>
                     </button>
                   </div>
                 </div>
@@ -1613,58 +1676,89 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         )}
 
-        {/* Mobile Main Bottom Navigation Dock (>= 44px touch targets) */}
-        <div className="pointer-events-auto grid grid-cols-5 gap-1.5 bg-[#10131a]/96 border border-[#c49a45]/35 rounded-md p-1.5">
+        {/* Mobile Main Bottom Navigation Dock (>= 44px touch targets, icon above short label — DEF-11.5-08) */}
+        <nav
+          aria-label="Мобильная навигация"
+          className="pointer-events-auto grid grid-cols-5 gap-1 bg-[#10131a]/96 border border-[#c49a45]/35 rounded-md p-1"
+        >
           <button
             type="button"
             onClick={onSelectHero}
-            className="min-h-[44px] rounded bg-[#181c26] text-xs font-semibold text-[#facc15]"
+            aria-label={HUD_NAV_ICONS.avatar.nameRu}
+            aria-pressed={Boolean(selectedHero)}
+            className={`min-h-[48px] py-1 px-0.5 rounded flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              selectedHero
+                ? 'bg-[#c49a45]/20 border border-[#c49a45]/70 text-[#facc15]'
+                : 'bg-[#181c26] border border-transparent text-[#facc15]'
+            }`}
           >
-            Аватар
+            <HUD_NAV_ICONS.avatar.icon size={18} strokeWidth={2} aria-hidden="true" />
+            <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+              {HUD_NAV_ICONS.avatar.nameRu}
+            </span>
           </button>
           <button
             type="button"
             onClick={onSelectArmy}
-            className="min-h-[44px] rounded bg-[#181c26] text-xs font-semibold text-[#eae3d2]"
+            aria-label={HUD_NAV_ICONS.army.nameRu}
+            className="min-h-[48px] py-1 px-0.5 rounded bg-[#181c26] border border-transparent text-[#eae3d2] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors"
           >
-            Армия
+            <HUD_NAV_ICONS.army.icon size={18} strokeWidth={2} aria-hidden="true" />
+            <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+              {HUD_NAV_ICONS.army.nameRu}
+            </span>
           </button>
           <button
             type="button"
             onClick={() =>
               onSetMobileMode(hud.mobileMode === 'select_box' ? 'smart' : 'select_box')
             }
-            className={`min-h-[44px] rounded text-xs font-semibold ${
+            aria-label={HUD_NAV_ICONS.select_box.nameRu}
+            aria-pressed={hud.mobileMode === 'select_box'}
+            className={`min-h-[48px] py-1 px-0.5 rounded flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               hud.mobileMode === 'select_box'
                 ? 'bg-[#c49a45] text-[#101218]'
                 : 'bg-[#181c26] text-[#eae3d2]'
             }`}
           >
-            Рамка
+            <HUD_NAV_ICONS.select_box.icon size={18} strokeWidth={2} aria-hidden="true" />
+            <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+              {HUD_NAV_ICONS.select_box.nameRu}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setMobileDrawer((d) => (d === 'build' ? 'none' : 'build'))}
-            className={`min-h-[44px] rounded text-xs font-semibold ${
+            aria-label={HUD_NAV_ICONS.build.nameRu}
+            aria-pressed={mobileDrawer === 'build'}
+            className={`min-h-[48px] py-1 px-0.5 rounded flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               mobileDrawer === 'build'
                 ? 'bg-[#c49a45] text-[#101218]'
                 : 'bg-[#181c26] text-[#eae3d2]'
             }`}
           >
-            Стройка
+            <HUD_NAV_ICONS.build.icon size={18} strokeWidth={2} aria-hidden="true" />
+            <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+              {HUD_NAV_ICONS.build.nameRu}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setMobileDrawer((d) => (d === 'map' ? 'none' : 'map'))}
-            className={`min-h-[44px] rounded text-xs font-semibold ${
+            aria-label={HUD_NAV_ICONS.map.nameRu}
+            aria-pressed={mobileDrawer === 'map'}
+            className={`min-h-[48px] py-1 px-0.5 rounded flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               mobileDrawer === 'map'
                 ? 'bg-[#c49a45] text-[#101218]'
                 : 'bg-[#181c26] text-[#eae3d2]'
             }`}
           >
-            Карта
+            <HUD_NAV_ICONS.map.icon size={18} strokeWidth={2} aria-hidden="true" />
+            <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+              {HUD_NAV_ICONS.map.nameRu}
+            </span>
           </button>
-        </div>
+        </nav>
       </div>
       )}
 
@@ -1728,18 +1822,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         )}
                       </button>
                       {v14?.spells.map((sp) => {
-                        const SpellIcon =
-                          sp.spellId === 'spell_elem_fire_bolt'
-                            ? Flame
-                            : sp.spellId === 'spell_elem_frost_nova'
-                            ? Snowflake
-                            : sp.spellId === 'spell_elem_spark'
-                            ? Zap
-                            : sp.spellId === 'spell_life_mend'
-                            ? HeartPulse
-                            : sp.spellId === 'spell_dark_raise_skeleton'
-                            ? Skull
-                            : Sparkles;
+                        const SpellIcon = getSpellIcon(sp.spellId);
                         return (
                           <button
                             key={sp.spellId}

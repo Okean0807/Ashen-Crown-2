@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { getSpellIcon, HUD_ICON_LEGEND_SECTIONS } from './hudIconMap';
 import {
   ATTRIBUTE_LABELS,
   COMBAT_MASTERY_LABELS,
@@ -1001,14 +1002,23 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
                     };
                     const manaCost = computeSpellManaCost(avatar, spell.spellId);
                     const castTime = computeSpellCastTime(avatar, spell.spellId);
+                    const SpellIcon = getSpellIcon(spell.spellId);
                     return (
                       <div
                         key={spell.spellId}
                         className="p-3 rounded bg-[#171b25] border border-[#262d3d] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#eae3d2]">
-                            {spell.nameRu} {st.rank > 0 ? `(Ранг ${st.rank})` : ''}
+                          <div className="text-xs font-semibold text-[#eae3d2] flex items-center gap-1.5">
+                            <SpellIcon
+                              size={15}
+                              strokeWidth={2}
+                              className="text-[#facc15] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">
+                              {spell.nameRu} {st.rank > 0 ? `(Ранг ${st.rank})` : ''}
+                            </span>
                           </div>
                           <div className="text-[11px] text-[#9e9788] font-mono-num">
                             Статус: {st.acquisitionState} · Мана {manaCost}
@@ -1054,6 +1064,57 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Icon Legend derived directly from HUD icon mapping (DEF-11.5-08) */}
+              <div
+                data-testid="spellbook-icon-legend"
+                className="bg-[#12151d] border border-[#2a3142] rounded-lg p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-[#c49a45]">
+                    Легенда символов
+                  </h3>
+                  <span className="text-[11px] text-[#9e9788]">Справочник иконок HUD</span>
+                </div>
+                <div className="space-y-3">
+                  {HUD_ICON_LEGEND_SECTIONS.map((section) => (
+                    <div key={section.id} data-legend-category={section.id} className="space-y-1.5">
+                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#b5ae9e]">
+                        {section.titleRu}
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {section.entries.map((entry) => {
+                          const EntryIcon = entry.icon;
+                          return (
+                            <div
+                              key={entry.id}
+                              data-legend-entry={entry.id}
+                              className="flex items-start gap-2.5 p-2 rounded bg-[#171b25] border border-[#262d3d]"
+                            >
+                              <div className="w-7 h-7 rounded bg-[#10131a] border border-[#2e3545] flex items-center justify-center shrink-0">
+                                <EntryIcon
+                                  size={16}
+                                  strokeWidth={2}
+                                  className={entry.accentClass ?? 'text-[#eae3d2]'}
+                                  aria-hidden="true"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[#eae3d2] leading-tight">
+                                  {entry.nameRu}
+                                </div>
+                                <div className="text-[11px] text-[#9e9788] leading-snug mt-0.5">
+                                  {entry.descriptionRu}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </section>
