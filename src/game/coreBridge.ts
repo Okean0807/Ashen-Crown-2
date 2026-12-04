@@ -82,6 +82,22 @@ import type {
   SaveSnapshot,
 } from '../core/types';
 import { MAP_SIZE } from './iso';
+import {
+  assignAbilityToHeroSlot,
+  buildPartyHeroSwitcherViews,
+  buildSpellbookCatalogForHero,
+  clearHeroActionSlot,
+  COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU,
+  createInitialCampaignActionBarState,
+  ensureCampaignActionBarSynced,
+  moveOrSwapHeroActionSlots,
+  resolveHeroActionBarSlots,
+  sanitizePersistedActionBarState,
+  setActiveBarHero,
+  setHeroActionBarPage,
+  type ActionSlotAssignment,
+  type CampaignActionBarState,
+} from './actionBarModel';
 import type {
   ActiveLootWindowState,
   CombatLogEntry,
@@ -208,6 +224,7 @@ export class CoreGameBridge {
   public activeLootWindow: ActiveLootWindowState | null = null;
   public rendererMode: 'webgl3d' | 'canvas2d' = 'webgl3d';
   public combatLog: CombatLogEntry[] = [];
+  public actionBar: CampaignActionBarState;
   private combatLogSeq = 0;
   private deathEventSeq = 0;
   private worldInteractSeq = 0;
@@ -217,6 +234,7 @@ export class CoreGameBridge {
     this.fieldSelection = createInitialFieldSelectionState();
     this.fogGrid = createFogOfWarGrid(MAP_SIZE, MAP_SIZE);
     this.attachBattlefieldWorldObjects();
+    this.actionBar = createInitialCampaignActionBarState(this.sandbox.campaign);
   }
 
   public reset(): void {
@@ -230,6 +248,11 @@ export class CoreGameBridge {
     this.deathEventSeq = 0;
     this.worldInteractSeq = 0;
     this.attachBattlefieldWorldObjects();
+    this.actionBar = createInitialCampaignActionBarState(this.sandbox.campaign);
+  }
+
+  public syncActionBar(): void {
+    ensureCampaignActionBarSynced(this.actionBar, this.sandbox.campaign);
   }
 
   public pushCombatLog(text: string, kind: CombatLogEntry['kind'] = 'system'): void {
@@ -315,8 +338,74 @@ export class CoreGameBridge {
     return this.sandbox.campaign.heroes[this.sandbox.campaign.avatarId];
   }
 
+  public getActiveHero(): HeroState {
+    this.syncActionBar();
+    return (
+      this.sandbox.campaign.heroes[this.actionBar.activeHeroId] ??
+      this.sandbox.campaign.heroes[this.sandbox.campaign.avatarId]
+    );
+  }
+
   public getDerivedAvatarStats() {
     return computeDerivedHeroStats(this.getAvatar(), this.sandbox.campaign.itemsByInstanceId);
+  }
+
+  public getDerivedHeroStats(hero: HeroState) {
+    return computeDerivedHeroStats(hero, this.sandbox.campaign.itemsByInstanceId);
+  }
+
+  public setActiveActionBarHero(heroId: string): { ok: boolean; reasonRu?: string } {
+    return setActiveBarHero(this.actionBar, this.sandbox.campaign, heroId);
+  }
+
+  public setActiveActionBarPage(pageIndex: number): { ok: boolean; activePage: number } {
+    const hero = this.getActiveHero();
+    return setHeroActionBarPage(this.actionBar, this.sandbox.campaign, hero.heroId, pageIndex);
+  }
+
+  public assignActionBarSlot(
+    pageIndex: number,
+    slotIndex: number,
+    assignment: Exclude<ActionSlotAssignment, null>
+  ): { ok: boolean; reasonRu?: string } {
+    const hero = this.getActiveHero();
+    return assignAbilityToHeroSlot(
+      this.actionBar,
+      this.sandbox.campaign,
+      hero.heroId,
+      pageIndex,
+      slotIndex,
+      assignment
+    );
+  }
+
+  public moveOrSwapActionBarSlots(
+    fromPage: number,
+    fromSlot: number,
+    toPage: number,
+    toSlot: number
+  ): { ok: boolean; reasonRu?: string } {
+    const hero = this.getActiveHero();
+    return moveOrSwapHeroActionSlots(
+      this.actionBar,
+      this.sandbox.campaign,
+      hero.heroId,
+      fromPage,
+      fromSlot,
+      toPage,
+      toSlot
+    );
+  }
+
+  public clearActionBarSlot(pageIndex: number, slotIndex: number): { ok: boolean } {
+    const hero = this.getActiveHero();
+    return clearHeroActionSlot(
+      this.actionBar,
+      this.sandbox.campaign,
+      hero.heroId,
+      pageIndex,
+      slotIndex
+    );
   }
 
   /**
@@ -360,7 +449,7 @@ export class CoreGameBridge {
   }
 
   /**
-   * Реальная экипировка предмета из PartyInventory через `equipItemFromPartyInventory` (§§1.5, 331.1, 347.2).
+   * Реальная экипировка предмета из PartyInventory на Аватара через `equipItemFromPartyInventory` (§§1.5, 331.1, 347.2).
    */
   public equipCoreInventoryItem(
     instanceId: string,
@@ -413,7 +502,11 @@ export class CoreGameBridge {
     heroUnit: Unit | null
   ): { ok: boolean; spellNameRu?: string; reasonRu?: string } {
     const avatar = this.getAvatar();
-    const res = transcribeSpellScrollToGrimoire(this.sandbox.campaign, avatar.heroId, instanceId);
+    const res = transcribeSpellScrollToGrimoire(
+      this.sandbox.campaign,
+      avatar.heroId,
+      instanceId
+    );
     if (!res.ok) {
       return { ok: false, reasonRu: res.reason ?? 'Не удалось изучить свиток.' };
     }
@@ -564,7 +657,7 @@ export class CoreGameBridge {
       );
       avatarRespawned = res.respawned;
     } else {
-      // Регенерация маны (§33.4) и плавный спад MagicStrain (§43.3)
+      // Регенерация маны (§33.4) и плавный спад MagicStrain (§43.3) для Аватара
       avatar.mana = Math.min(avatar.maxMana, avatar.mana + derived.manaRegenPerSec * dtSec);
       tickMagicStrainDecay(avatar, dtSec, DEFAULT_WORKING_ASSUMPTIONS);
     }
@@ -744,10 +837,22 @@ export class CoreGameBridge {
 
   /**
    * Каст заклинания Аватаром через канонический `startSpellCast` (§§38–43).
-   * Если заклинание ещё в статусе `ReadyToLearn` и у героя есть очки магии, автоматически изучает его
+   * Если заклинание ещё в статусе `ReadyToLearn` и у Аватара есть очки магии, автоматически изучает его
    * по правилам `learnOrUpgradeSpell` (§2.1.4).
+   * D1-A: Спутники не имеют отдельной боевой сущности на карте и не могут кастовать через Аватара.
    */
   public castAvatarSpell(spellId: string, heroUnit: Unit | null): CoreSpellActionResult {
+    const activeHero = this.getActiveHero();
+    if (!activeHero.isAvatar) {
+      return {
+        ok: false,
+        spellId,
+        effectPower: 0,
+        manaSpent: 0,
+        reasonRu: COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU,
+      };
+    }
+
     const avatar = this.getAvatar();
     const state = avatar.spells[spellId];
     if (state && state.acquisitionState === 'ReadyToLearn' && avatar.unspent.magicPoints > 0) {
@@ -1002,15 +1107,23 @@ export class CoreGameBridge {
   }
 
   /**
-   * Версионированный снимок сохранения `v3` с контрольной суммой FNV-1a (§341.8).
+   * Версионированный снимок сохранения `v3` с контрольной суммой FNV-1a (§341.8)
+   * и встроенным состоянием пользовательской панели умений в `extraMetadata.actionBarState`.
    */
   public exportCoreSnapshotJson(): string {
+    this.syncActionBar();
     const snap = createSaveSnapshot(
       this.sandbox.campaign,
       this.sandbox.mission,
       this.sandbox.activeMap,
       this.sandbox.eventJournal
     );
+    snap.extraMetadata = {
+      ...(snap.extraMetadata ?? {}),
+      actionBarState: JSON.parse(JSON.stringify(this.actionBar)),
+    };
+    const { checksum: _prevChecksum, ...withoutChecksum } = snap;
+    snap.checksum = computeSnapshotChecksum(withoutChecksum);
     return JSON.stringify(snap);
   }
 
@@ -1066,6 +1179,14 @@ export class CoreGameBridge {
       eventJournal: res.snapshot.eventJournal,
     };
     this.attachBattlefieldWorldObjects();
+    // SaveSnapshot.extraMetadata.actionBarState is FNV-1a verified and authoritative (FA-09R-03/04).
+    // Legacy snapshots without embedded actionBarState initialize clean defaults without pulling stale localStorage.
+    const embeddedBar = res.snapshot.extraMetadata?.actionBarState;
+    if (embeddedBar !== undefined) {
+      this.actionBar = sanitizePersistedActionBarState(embeddedBar, this.sandbox.campaign);
+    } else {
+      this.actionBar = createInitialCampaignActionBarState(this.sandbox.campaign);
+    }
     return true;
   }
 
@@ -1102,7 +1223,12 @@ export class CoreGameBridge {
           ? def.allowedSlots.find((s) => avatar.equipment[s] === null) ?? def.allowedSlots[0]
           : null;
       const preview = targetSlot
-        ? previewHeroEquipmentChange(this.sandbox.campaign, avatar.heroId, inst.instanceId, targetSlot)
+        ? previewHeroEquipmentChange(
+            this.sandbox.campaign,
+            avatar.heroId,
+            inst.instanceId,
+            targetSlot
+          )
         : null;
       list.push({
         instanceId: inst.instanceId,
@@ -1126,10 +1252,20 @@ export class CoreGameBridge {
   public buildHudSummary(
     selectedUnitIds: string[],
     heroUnitId: string,
-    opts: { inCombat?: boolean; hasManualSave?: boolean; hasAutoSave?: boolean } = {}
+    opts: {
+      inCombat?: boolean;
+      hasManualSave?: boolean;
+      hasAutoSave?: boolean;
+      cleaveCooldown?: number;
+      rallyCooldown?: number;
+      heroDead?: boolean;
+    } = {}
   ): HudV14CoreSummary {
+    this.syncActionBar();
     const avatar = this.getAvatar();
     const derived = this.getDerivedAvatarStats();
+    const activeHero = this.getActiveHero();
+    const activeDerived = this.getDerivedHeroStats(activeHero);
     const settlement = this.sandbox.activeMap.localSettlements.settlement_sector_a;
     const formCheck = canUseFormationButton(selectedUnitIds, heroUnitId);
 
@@ -1169,6 +1305,29 @@ export class CoreGameBridge {
       };
     });
 
+    const heroProfile = this.actionBar.byHeroId[activeHero.heroId];
+    const resolvedSlots = resolveHeroActionBarSlots(
+      this.actionBar,
+      this.sandbox.campaign,
+      activeHero.heroId,
+      {
+        cleaveCooldown: opts.cleaveCooldown ?? 0,
+        rallyCooldown: opts.rallyCooldown ?? 0,
+        heroDead: Boolean(opts.heroDead),
+      }
+    );
+    const spellbookCatalog = buildSpellbookCatalogForHero(
+      this.actionBar,
+      this.sandbox.campaign,
+      activeHero.heroId
+    );
+    const partyHeroes = buildPartyHeroSwitcherViews(this.sandbox.campaign);
+    const activeHeroShortNameRu = activeHero.isAvatar
+      ? 'Аватар'
+      : activeHero.nameRu.length > 11
+        ? `${activeHero.nameRu.slice(0, 10)}…`
+        : activeHero.nameRu;
+
     const cg = this.fieldSelection.controlGroups;
     const bindstoneObj = this.sandbox.activeMap.worldObjects?.stone_sector_a_01;
 
@@ -1203,6 +1362,24 @@ export class CoreGameBridge {
         6: cg[6].length,
       },
       spells,
+      actionBar: {
+        activeHeroId: activeHero.heroId,
+        activeHeroNameRu: activeHero.isAvatar ? 'Аватар' : activeHero.nameRu,
+        activeHeroShortNameRu,
+        activeHeroIsAvatar: activeHero.isAvatar,
+        activeHeroLevel: activeHero.level,
+        activeHeroHp: Math.ceil(activeHero.hp),
+        activeHeroMaxHp: Math.round(activeDerived.maxHp),
+        activeHeroMana: Math.floor(activeHero.mana),
+        activeHeroMaxMana: Math.round(activeDerived.maxMana),
+        activePage: heroProfile?.activePage ?? 0,
+        pageCount: this.actionBar.layout.pageCount,
+        slotsPerPage: this.actionBar.layout.slotsPerPage,
+        columns: this.actionBar.layout.columns,
+        slots: resolvedSlots,
+        spellbookCatalog,
+        partyHeroes,
+      },
       activeLootWindow: this.activeLootWindow
         ? {
             ...this.activeLootWindow,

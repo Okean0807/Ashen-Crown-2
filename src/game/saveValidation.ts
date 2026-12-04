@@ -63,6 +63,7 @@ export interface ValidatedSaveWrapper {
   camera?: SavedCameraPayload;
   controlGroups?: Partial<Record<ControlGroupSlot, string[]>>;
   activeFormation?: FormationType;
+  actionBarState?: Record<string, unknown>;
   idCounter?: number;
   tileUpdates: SavedTileUpdate[];
 }
@@ -516,6 +517,10 @@ export function validateStoredSavePayload(
     return { ok: false, failure: 'invalid_snapshot', detail: 'Invalid idCounter value.' };
   }
 
+  if (parsed.actionBarState !== undefined && !isPlainObject(parsed.actionBarState)) {
+    return { ok: false, failure: 'invalid_snapshot', detail: 'Invalid actionBarState payload.' };
+  }
+
   const normalizedEquipment: Record<EquipSlot, ItemDef | null> = {
     weapon: (parsed.equipment.weapon as ItemDef | null | undefined) ?? null,
     armor: (parsed.equipment.armor as ItemDef | null | undefined) ?? null,
@@ -539,6 +544,7 @@ export function validateStoredSavePayload(
       camera: parsed.camera,
       controlGroups: parsed.controlGroups,
       activeFormation: parsed.activeFormation as FormationType | undefined,
+      actionBarState: parsed.actionBarState as Record<string, unknown> | undefined,
       idCounter: parsed.idCounter,
       tileUpdates: rawTileUpdates ?? [],
     },

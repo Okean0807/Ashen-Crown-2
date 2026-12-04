@@ -1,6 +1,11 @@
 export type GameScreen = 'TITLE' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'DEFEAT';
 
 import type { DamageType, EquipSlotId, FormationType, ItemCategory } from '../core/types';
+import type {
+  PartyHeroSwitcherView,
+  ResolvedActionSlotView,
+  SpellbookAbilityEntryView,
+} from './actionBarModel';
 
 export type Faction = 'human' | 'orc';
 
@@ -292,6 +297,25 @@ export interface CombatLogEntry {
   kind: 'hit' | 'miss' | 'block' | 'spell' | 'heal' | 'kill' | 'system';
 }
 
+export interface HudActionBarSummary {
+  activeHeroId: string;
+  activeHeroNameRu: string;
+  activeHeroShortNameRu: string;
+  activeHeroIsAvatar: boolean;
+  activeHeroLevel: number;
+  activeHeroHp: number;
+  activeHeroMaxHp: number;
+  activeHeroMana: number;
+  activeHeroMaxMana: number;
+  activePage: number;
+  pageCount: number;
+  slotsPerPage: number;
+  columns: number;
+  slots: ResolvedActionSlotView[];
+  spellbookCatalog: SpellbookAbilityEntryView[];
+  partyHeroes: PartyHeroSwitcherView[];
+}
+
 export interface HudV14CoreSummary {
   buildVersion: string;
   heroMana: number;
@@ -321,6 +345,7 @@ export interface HudV14CoreSummary {
     canCast: boolean;
     school: string;
   }>;
+  actionBar: HudActionBarSummary;
   activeLootWindow: ActiveLootWindowState | null;
   avatarRespawnSec: number;
   rendererMode: 'webgl3d' | 'canvas2d';

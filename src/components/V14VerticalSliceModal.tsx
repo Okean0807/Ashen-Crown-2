@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSpellIcon, HUD_ICON_LEGEND_SECTIONS } from './hudIconMap';
 import {
   ATTRIBUTE_LABELS,
@@ -38,6 +38,7 @@ import { runPrototypeCatalogAndAuditReport } from '../core/catalogAudit';
 import {
   completeQuestStageAndMaybeReward,
   computeBuyAndSellPricesCopper,
+  computeSnapshotChecksum,
   copperToDenominations,
   createSaveSnapshot,
   discardOrDestroyInventoryItem,
@@ -150,12 +151,19 @@ import type {
   SaveRepositoryState,
 } from '../core/types';
 
+import type { HudActionBarSummary } from '../game/types';
+
 const V14_STORAGE_KEY = 'ashen_crown_v14_slice_save_v1';
 
 interface V14VerticalSliceModalProps {
   onClose: () => void;
   externalSandbox?: VerticalSliceSandbox;
   onExternalSync?: (next: VerticalSliceSandbox) => void;
+  actionBar?: HudActionBarSummary;
+  onSelectBarHero?: (heroId: string) => void;
+  onAssignSpellToBar?: (pageIndex: number, slotIndex: number, spellId: string) => void;
+  exportActionBarState?: () => Record<string, unknown>;
+  onRestoreActionBarState?: (raw: unknown) => void;
 }
 
 type SliceTab = 'hero' | 'magic_combat' | 'settlement' | 'economy_portal' | 'questbook';
@@ -190,6 +198,11 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
   onClose,
   externalSandbox,
   onExternalSync,
+  actionBar,
+  onSelectBarHero,
+  onAssignSpellToBar,
+  exportActionBarState,
+  onRestoreActionBarState,
 }) => {
   const [sandbox, setSandbox] = useState<VerticalSliceSandbox>(() =>
     externalSandbox ? cloneSandbox(externalSandbox) : createInitialVerticalSliceSandbox()
@@ -212,6 +225,7 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>('quest_main_sector_gate');
   const [mobileQuestDetailOpen, setMobileQuestDetailOpen] = useState(false);
   const [pendingSpellId, setPendingSpellId] = useState<string | null>(null);
+  const [modalAssignSpellId, setModalAssignSpellId] = useState<string | null>(null);
   const [pendingTrade, setPendingTrade] = useState<MerchantTransactionPreview | null>(null);
   const [pendingEquip, setPendingEquip] = useState<{
     instanceId: string;
@@ -229,7 +243,9 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
   const [activeLootContainerId, setActiveLootContainerId] = useState<string | null>(null);
   const [saveRepo, setSaveRepo] = useState<SaveRepositoryState>(() => createEmptySaveRepository());
   const [simInCombat, setSimInCombat] = useState(false);
-  const [selectedHeroId, setSelectedHeroId] = useState<string>('hero_avatar_01');
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(
+    actionBar?.activeHeroId ?? 'avatar_test_01'
+  );
   const [demoCorpse, setDemoCorpse] = useState<CorpseEntity>({
     corpseId: 'corpse_demo_01',
     nameRu: 'Останки налётчика (тест §3.1)',
@@ -326,9 +342,22 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
     []
   );
 
+  const pendingSelectBarHeroRef = useRef<string | null>(null);
+  const onSelectBarHeroRef = useRef(onSelectBarHero);
+  onSelectBarHeroRef.current = onSelectBarHero;
+
   useEffect(() => {
     if (onExternalSync) {
       onExternalSync(sandbox);
+    }
+    const pendingHeroId = pendingSelectBarHeroRef.current;
+    if (
+      pendingHeroId &&
+      sandbox.campaign.activePartyHeroIds.includes(pendingHeroId) &&
+      sandbox.campaign.heroes[pendingHeroId]
+    ) {
+      pendingSelectBarHeroRef.current = null;
+      onSelectBarHeroRef.current?.(pendingHeroId);
     }
   }, [sandbox, onExternalSync]);
 
@@ -396,6 +425,14 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
       sandbox.activeMap,
       sandbox.eventJournal
     );
+    if (exportActionBarState) {
+      snap.extraMetadata = {
+        ...(snap.extraMetadata ?? {}),
+        actionBarState: JSON.parse(JSON.stringify(exportActionBarState())),
+      };
+      const { checksum: _prev, ...withoutChecksum } = snap;
+      snap.checksum = computeSnapshotChecksum(withoutChecksum);
+    }
     const json = JSON.stringify(snap);
     try {
       localStorage.setItem(V14_STORAGE_KEY, json);
@@ -430,12 +467,19 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
       });
       return;
     }
-    setSandbox({
+    const restoredSandbox: VerticalSliceSandbox = {
       campaign: res.snapshot.campaign,
       mission: res.snapshot.mission,
       activeMap: res.snapshot.activeMap,
       eventJournal: res.snapshot.eventJournal,
-    });
+    };
+    setSandbox(restoredSandbox);
+    if (onExternalSync) {
+      onExternalSync(restoredSandbox);
+    }
+    if (onRestoreActionBarState) {
+      onRestoreActionBarState(res.snapshot.extraMetadata?.actionBarState);
+    }
     setFeedback({
       ok: true,
       text: `Снимок ${res.snapshot.saveId} загружен и прошёл проверку целостности (${res.snapshot.checksum}).`,
@@ -554,7 +598,10 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
                       <button
                         key={hId}
                         type="button"
-                        onClick={() => setSelectedHeroId(hId)}
+                        onClick={() => {
+                          setSelectedHeroId(hId);
+                          onSelectBarHero?.(hId);
+                        }}
                         className={`min-h-[44px] px-3 py-1.5 text-xs rounded border cursor-pointer ${
                           active
                             ? 'bg-[#c49a45] text-[#101218] border-[#c49a45] font-semibold'
@@ -576,7 +623,10 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
                           heroId: compId,
                           nameRu: `Спутник #${nextIdx}`,
                         });
-                        if (r.ok) setSelectedHeroId(compId);
+                        if (r.ok) {
+                          setSelectedHeroId(compId);
+                          pendingSelectBarHeroRef.current = compId;
+                        }
                         return {
                           ok: r.ok,
                           text: r.ok
@@ -995,72 +1045,128 @@ export const V14VerticalSliceModal: React.FC<V14VerticalSliceModalProps> = ({
 
                 <div className="space-y-2">
                   {Object.values(PROTOTYPE_SPELLS).map((spell) => {
-                    const st = avatar.spells[spell.spellId] ?? {
+                    const st = inspectedHero.spells[spell.spellId] ?? {
                       spellId: spell.spellId,
                       acquisitionState: 'Unknown',
                       rank: 0,
                     };
-                    const manaCost = computeSpellManaCost(avatar, spell.spellId);
-                    const castTime = computeSpellCastTime(avatar, spell.spellId);
+                    const manaCost = computeSpellManaCost(inspectedHero, spell.spellId);
+                    const castTime = computeSpellCastTime(inspectedHero, spell.spellId);
                     const SpellIcon = getSpellIcon(spell.spellId);
+                    const assignableToHud =
+                      Boolean(onAssignSpellToBar && actionBar) &&
+                      (st.acquisitionState === 'Learned' || st.acquisitionState === 'ReadyToLearn');
+                    const catalogMatch = actionBar?.spellbookCatalog.find(
+                      (c) => c.spellId === spell.spellId
+                    );
                     return (
                       <div
                         key={spell.spellId}
-                        className="p-3 rounded bg-[#171b25] border border-[#262d3d] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                        className="p-3 rounded bg-[#171b25] border border-[#262d3d] flex flex-col gap-2"
                       >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#eae3d2] flex items-center gap-1.5">
-                            <SpellIcon
-                              size={15}
-                              strokeWidth={2}
-                              className="text-[#facc15] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">
-                              {spell.nameRu} {st.rank > 0 ? `(Ранг ${st.rank})` : ''}
-                            </span>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#eae3d2] flex items-center gap-1.5">
+                              <SpellIcon
+                                size={15}
+                                strokeWidth={2}
+                                className="text-[#facc15] shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">
+                                {spell.nameRu} {st.rank > 0 ? `(Ранг ${st.rank})` : ''}
+                              </span>
+                              {catalogMatch?.assignedSlot && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#c49a45]/20 border border-[#c49a45]/60 text-[10px] font-mono-num text-[#facc15] shrink-0">
+                                  С{catalogMatch.assignedSlot.pageIndex + 1}·#
+                                  {catalogMatch.assignedSlot.slotIndex + 1}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#9e9788] font-mono-num">
+                              Статус: {st.acquisitionState} · Мана {manaCost}
+                              {spell.bloodHpCost ? ` · Кровь ${spell.bloodHpCost} HP` : ''} · Каст{' '}
+                              {castTime}с · Strain +{spell.magicStrainContribution}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-[#9e9788] font-mono-num">
-                            Статус: {st.acquisitionState} · Мана {manaCost}
-                            {spell.bloodHpCost ? ` · Кровь ${spell.bloodHpCost} HP` : ''} · Каст {castTime}с ·
-                            Strain +{spell.magicStrainContribution}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {st.acquisitionState !== 'Unknown' && st.rank < spell.maxRank && (
-                            <button
-                              type="button"
-                              disabled={avatar.unspent.magicPoints < 1}
-                              onClick={() =>
-                                mutateSandbox((draft) => {
-                                  const r = learnOrUpgradeSpell(
-                                    draft.campaign,
-                                    draft.campaign.avatarId,
-                                    spell.spellId
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {st.acquisitionState !== 'Unknown' && st.rank < spell.maxRank && (
+                              <button
+                                type="button"
+                                disabled={inspectedHero.unspent.magicPoints < 1}
+                                onClick={() =>
+                                  mutateSandbox((draft) => {
+                                    const r = learnOrUpgradeSpell(
+                                      draft.campaign,
+                                      inspectedHero.heroId,
+                                      spell.spellId
+                                    );
+                                    return {
+                                      ok: r.ok,
+                                      text: r.ok
+                                        ? `Заклинание "${spell.nameRu}" изучено/усилено.`
+                                        : r.reason ?? 'Невозможно изучить.',
+                                    };
+                                  })
+                                }
+                                className="min-h-[44px] px-3 bg-[#1f2636] hover:bg-[#2a344a] disabled:opacity-40 border border-[#3a445b] text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                {st.rank === 0 ? 'Изучить' : '+Ранг'}
+                              </button>
+                            )}
+                            {assignableToHud && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (onSelectBarHero) onSelectBarHero(inspectedHero.heroId);
+                                  setModalAssignSpellId((prev) =>
+                                    prev === spell.spellId ? null : spell.spellId
                                   );
-                                  return {
-                                    ok: r.ok,
-                                    text: r.ok
-                                      ? `Заклинание "${spell.nameRu}" изучено/усилено.`
-                                      : r.reason ?? 'Невозможно изучить.',
-                                  };
-                                })
-                              }
-                              className="min-h-[44px] px-3 bg-[#1f2636] hover:bg-[#2a344a] disabled:opacity-40 border border-[#3a445b] text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              {st.rank === 0 ? 'Изучить' : '+Ранг'}
-                            </button>
-                          )}
-                          {st.acquisitionState === 'Learned' && (
-                            <button
-                              type="button"
-                              onClick={() => setPendingSpellId(spell.spellId)}
-                              className="min-h-[44px] px-3 bg-[#c49a45] hover:bg-[#d6ac56] text-[#101218] text-xs font-semibold rounded cursor-pointer"
-                            >
-                              Выбрать цель (§348.4)
-                            </button>
-                          )}
+                                }}
+                                className="min-h-[44px] px-3 bg-[#221d12] hover:bg-[#312a1a] border border-[#c49a45]/65 text-[#facc15] text-xs font-semibold rounded cursor-pointer"
+                              >
+                                В панель
+                              </button>
+                            )}
+                            {st.acquisitionState === 'Learned' && (
+                              <button
+                                type="button"
+                                onClick={() => setPendingSpellId(spell.spellId)}
+                                className="min-h-[44px] px-3 bg-[#c49a45] hover:bg-[#d6ac56] text-[#101218] text-xs font-semibold rounded cursor-pointer"
+                              >
+                                Выбрать цель (§348.4)
+                              </button>
+                            )}
+                          </div>
                         </div>
+
+                        {modalAssignSpellId === spell.spellId && actionBar && onAssignSpellToBar && (
+                          <div className="pt-2 border-t border-[#262d3d] flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] text-[#c5beae] mr-1">
+                              Назначить (Стр.{actionBar.activePage + 1}):
+                            </span>
+                            {Array.from({ length: actionBar.slotsPerPage }, (_, sIdx) => (
+                              <button
+                                key={sIdx}
+                                type="button"
+                                onClick={() => {
+                                  if (onSelectBarHero) onSelectBarHero(inspectedHero.heroId);
+                                  onAssignSpellToBar(actionBar.activePage, sIdx, spell.spellId);
+                                  setModalAssignSpellId(null);
+                                  setFeedback({
+                                    ok: true,
+                                    text: `Заклинание "${spell.nameRu}" назначено в слот #${
+                                      sIdx + 1
+                                    } (Стр.${actionBar.activePage + 1}).`,
+                                  });
+                                }}
+                                className="min-h-[44px] min-w-[44px] px-2.5 bg-[#1c2333] hover:bg-[#283249] border border-[#c49a45]/55 rounded text-xs font-mono-num font-bold text-[#facc15] cursor-pointer"
+                              >
+                                #{sIdx + 1}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

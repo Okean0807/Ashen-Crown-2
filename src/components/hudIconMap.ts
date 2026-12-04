@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Backpack,
+  BookOpen,
   BookmarkPlus,
   BowArrow,
   Brain,
@@ -16,6 +17,7 @@ import {
   GripHorizontal,
   Hammer,
   HeartPulse,
+  Layers,
   Map,
   Mountain,
   Pickaxe,
@@ -332,7 +334,25 @@ export const HUD_OTHER_ACTION_ICONS = {
     descriptionRu: 'Быстро выделить все боевые отряды.',
     accentClass: 'text-[#facc15]',
   },
+  spellbook_config: {
+    id: 'other_spellbook_config',
+    icon: BookOpen,
+    nameRu: 'Книга заклинаний',
+    descriptionRu: 'Открыть Гримуар и настройку пользовательской панели умений.',
+    accentClass: 'text-[#facc15]',
+  },
+  action_bar_pages: {
+    id: 'other_action_bar_pages',
+    icon: Layers,
+    nameRu: 'Страница панели',
+    descriptionRu: 'Переключить активную страницу слотов умений (1/2).',
+    accentClass: 'text-[#38bdf8]',
+  },
 } as const satisfies Record<string, HudIconEntry>;
+
+export function getCombatSkillIcon(skillId: 'cleave' | 'rally'): LucideIcon {
+  return skillId === 'cleave' ? HUD_COMBAT_ACTION_ICONS.cleave.icon : HUD_COMBAT_ACTION_ICONS.rally.icon;
+}
 
 export const HUD_ICON_LEGEND_SECTIONS: HudLegendSection[] = [
   {

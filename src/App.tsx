@@ -15,6 +15,7 @@ import {
 } from './components/Overlays';
 import { TitleScreen } from './components/TitleScreen';
 import { V14VerticalSliceModal } from './components/V14VerticalSliceModal';
+import { sanitizePersistedActionBarState } from './game/actionBarModel';
 import { sound } from './game/audio';
 import { GameEngine } from './game/engine';
 import {
@@ -64,6 +65,7 @@ export default function App() {
 
   const [hud, setHud] = useState<HudSnapshot>(() => engineRef.current!.getHudSnapshot());
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [spellbookOpen, setSpellbookOpen] = useState(false);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [v14SliceOpen, setV14SliceOpen] = useState(false);
   const [diagnosticsEnabled, setDiagnosticsEnabled] = useState<boolean>(() => {
@@ -469,6 +471,8 @@ export default function App() {
           if (engine.core.activeLootWindow) {
             engine.closeLootWindow();
             syncHud();
+          } else if (spellbookOpen) {
+            setSpellbookOpen(false);
           } else if (inventoryOpen) {
             setInventoryOpen(false);
           } else if (engine.buildMode) {
@@ -478,7 +482,44 @@ export default function App() {
             engine.screen = 'PAUSED';
             syncHud();
           }
-        } else if (
+          return;
+        }
+
+        const target = e.target as HTMLElement | null;
+        const isEditableTarget = Boolean(
+          target &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.tagName === 'SELECT' ||
+              target.isContentEditable)
+        );
+        if (isEditableTarget) {
+          return;
+        }
+
+        if (e.code === 'KeyB') {
+          setSpellbookOpen((v) => {
+            const next = !v;
+            if (next) setInventoryOpen(false);
+            return next;
+          });
+          return;
+        }
+        if (e.code === 'KeyI') {
+          setInventoryOpen((v) => {
+            const next = !v;
+            if (next) setSpellbookOpen(false);
+            return next;
+          });
+          return;
+        }
+
+        // Prevent background battlefield hotkeys from firing while configuring Spellbook or Inventory
+        if (spellbookOpen || inventoryOpen) {
+          return;
+        }
+
+        if (
           e.code === 'Digit1' ||
           e.code === 'Digit2' ||
           e.code === 'Digit3' ||
@@ -515,28 +556,26 @@ export default function App() {
           engine.resetCamera();
           syncHud();
         } else if (e.code === 'KeyQ') {
-          engine.triggerHeroCleave();
+          engine.activateActionBarSlot(0);
           syncHud();
         } else if (e.code === 'KeyE') {
-          engine.triggerHeroRally();
+          engine.activateActionBarSlot(1);
           syncHud();
         } else if (e.code === 'KeyF') {
-          engine.castHeroSpell('spell_elem_fire_bolt');
+          engine.activateActionBarSlot(2);
           syncHud();
         } else if (e.code === 'KeyG') {
-          engine.castHeroSpell('spell_life_mend');
+          engine.activateActionBarSlot(3);
           syncHud();
         } else if (e.code === 'KeyX') {
-          engine.castHeroSpell('spell_dark_raise_skeleton');
+          engine.activateActionBarSlot(4);
           syncHud();
         } else if (e.code === 'KeyC') {
           engine.castHeroSpell('spell_elem_frost_nova');
           syncHud();
         } else if (e.code === 'KeyV') {
-          engine.castHeroSpell('spell_elem_spark');
+          engine.activateActionBarSlot(5);
           syncHud();
-        } else if (e.code === 'KeyI') {
-          setInventoryOpen((v) => !v);
         }
       } else if (engine.screen === 'PAUSED' && e.code === 'Escape') {
         engine.screen = 'PLAYING';
@@ -570,7 +609,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       detachLifecycle();
     };
-  }, [inventoryOpen, showcaseOpen, v14SliceOpen, syncHud]);
+  }, [inventoryOpen, spellbookOpen, showcaseOpen, v14SliceOpen, syncHud]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     sound.unlock();
@@ -881,6 +920,30 @@ export default function App() {
             engineRef.current!.castHeroSpell(spellId);
             syncHud();
           }}
+          onActivateActionSlot={(slotIndex) => {
+            engineRef.current!.activateActionBarSlot(slotIndex);
+            syncHud();
+          }}
+          onSelectBarHero={(heroId) => {
+            engineRef.current!.selectActionBarHero(heroId);
+            syncHud();
+          }}
+          onSetBarPage={(pageIndex) => {
+            engineRef.current!.setActionBarPage(pageIndex);
+            syncHud();
+          }}
+          onAssignActionSlot={(pageIndex, slotIndex, assignment) => {
+            engineRef.current!.assignActionBarSlot(pageIndex, slotIndex, assignment);
+            syncHud();
+          }}
+          onMoveOrSwapActionSlots={(fromPage, fromSlot, toPage, toSlot) => {
+            engineRef.current!.moveOrSwapActionBarSlots(fromPage, fromSlot, toPage, toSlot);
+            syncHud();
+          }}
+          onClearActionSlot={(pageIndex, slotIndex) => {
+            engineRef.current!.clearActionBarSlot(pageIndex, slotIndex);
+            syncHud();
+          }}
           onAssignControlGroup={(slot) => {
             engineRef.current!.assignControlGroupSlot(slot);
             syncHud();
@@ -895,11 +958,18 @@ export default function App() {
           }}
           onOpenInventory={() => {
             sound.click();
+            setSpellbookOpen(false);
             setInventoryOpen(true);
           }}
           onOpenV14Slice={() => {
             sound.click();
+            setSpellbookOpen(false);
             setV14SliceOpen(true);
+          }}
+          spellbookOpen={spellbookOpen}
+          onSetSpellbookOpen={(open) => {
+            if (open) setInventoryOpen(false);
+            setSpellbookOpen(open);
           }}
           onSetMobileMode={(m: MobileActionMode) => {
             engineRef.current!.mobileMode = m;
@@ -917,6 +987,7 @@ export default function App() {
           }}
           onPause={() => {
             sound.click();
+            setSpellbookOpen(false);
             engineRef.current!.screen = 'PAUSED';
             syncHud();
           }}
@@ -1011,6 +1082,7 @@ export default function App() {
             sound.click();
             if (engineRef.current!.loadGame('manual')) {
               setInventoryOpen(false);
+              setSpellbookOpen(false);
             }
             syncHud();
           }}
@@ -1025,12 +1097,14 @@ export default function App() {
           onRestart={() => {
             sound.click();
             setInventoryOpen(false);
+            setSpellbookOpen(false);
             engineRef.current!.initNewWorld(true);
             syncHud();
           }}
           onTitle={() => {
             sound.click();
             setInventoryOpen(false);
+            setSpellbookOpen(false);
             engineRef.current!.screen = 'TITLE';
             syncHud();
           }}
@@ -1043,12 +1117,14 @@ export default function App() {
           onRestart={() => {
             sound.click();
             setInventoryOpen(false);
+            setSpellbookOpen(false);
             engineRef.current!.initNewWorld(true);
             syncHud();
           }}
           onTitle={() => {
             sound.click();
             setInventoryOpen(false);
+            setSpellbookOpen(false);
             engineRef.current!.initNewWorld(false);
             syncHud();
           }}
@@ -1067,6 +1143,32 @@ export default function App() {
           onClose={() => setV14SliceOpen(false)}
           externalSandbox={engineRef.current!.core.sandbox}
           onExternalSync={handleExternalV14Sync}
+          actionBar={hud.v14Core?.actionBar}
+          onSelectBarHero={(heroId) => {
+            engineRef.current!.selectActionBarHero(heroId);
+            syncHud();
+          }}
+          onAssignSpellToBar={(pageIndex, slotIndex, spellId) => {
+            engineRef.current!.assignActionBarSlot(pageIndex, slotIndex, {
+              kind: 'spell',
+              spellId,
+            });
+            syncHud();
+          }}
+          exportActionBarState={() => {
+            engineRef.current!.core.syncActionBar();
+            return JSON.parse(
+              JSON.stringify(engineRef.current!.core.actionBar)
+            ) as Record<string, unknown>;
+          }}
+          onRestoreActionBarState={(raw) => {
+            const eng = engineRef.current!;
+            eng.core.actionBar = sanitizePersistedActionBarState(
+              raw,
+              eng.core.sandbox.campaign
+            );
+            syncHud();
+          }}
         />
       )}
       {diagnosticsEnabled && diagSnapshot && (

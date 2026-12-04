@@ -1,6 +1,15 @@
 import { DEFAULT_WORKING_ASSUMPTIONS } from '../core/config';
 import type { ControlGroupSlot } from '../core/fieldCommands';
 import type { DamageType, EquipSlotId, FormationType } from '../core/types';
+import {
+  COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU,
+  isHeroSkillAvailable,
+  resolveHeroActionBarSlots,
+  sanitizePersistedActionBarState,
+  TACTICAL_UNAVAILABLE_MESSAGE_RU,
+  TACTICALLY_UNAVAILABLE_SPELLS,
+  type ActionSlotAssignment,
+} from './actionBarModel';
 import { CoreGameBridge } from './coreBridge';
 import { sound } from './audio';
 import {
@@ -237,6 +246,7 @@ export class GameEngine {
       return false;
     }
     try {
+      this.core.syncActionBar();
       const payload = {
         saveFormatVersion: 3,
         saveKind: mode,
@@ -418,6 +428,14 @@ export class GameEngine {
       if (data.activeFormation) {
         stagedCore.activeFormation = data.activeFormation;
       }
+      // FNV-1a-verified SaveSnapshot.extraMetadata.actionBarState (loaded by importCoreSnapshotJson)
+      // is strictly authoritative. Outer wrapper actionBarState is only used for legacy saves without coreSnapshotJson.
+      if (data.coreSnapshotJson === undefined && data.actionBarState) {
+        stagedCore.actionBar = sanitizePersistedActionBarState(
+          data.actionBarState,
+          stagedCore.sandbox.campaign
+        );
+      }
 
       const stagedCamera = data.camera
         ? createCamera(data.camera.x, data.camera.y, data.camera.zoom)
@@ -559,7 +577,117 @@ export class GameEngine {
   }
 
   public syncFromExternalCoreMutation(): void {
+    this.core.syncActionBar();
     this.core.syncAvatarToSceneUnit(this.getHero());
+    this.persistActionBarAndAutosaveIfSafe();
+  }
+
+  private persistActionBarAndAutosaveIfSafe(): void {
+    if (this.screen === 'PLAYING' && this.hasAutoSave() && !this.isPlayerInActiveCombat()) {
+      this.saveGame('auto');
+    }
+  }
+
+  public selectActionBarHero(heroId: string): boolean {
+    const res = this.core.setActiveActionBarHero(heroId);
+    if (!res.ok) {
+      this.showBanner(res.reasonRu ?? 'Персонаж недоступен', 2.4);
+      return false;
+    }
+    sound.click();
+    this.persistActionBarAndAutosaveIfSafe();
+    return true;
+  }
+
+  public setActionBarPage(pageIndex: number): void {
+    const res = this.core.setActiveActionBarPage(pageIndex);
+    if (res.ok) {
+      sound.click();
+      this.persistActionBarAndAutosaveIfSafe();
+    }
+  }
+
+  public assignActionBarSlot(
+    pageIndex: number,
+    slotIndex: number,
+    assignment: Exclude<ActionSlotAssignment, null>
+  ): boolean {
+    const res = this.core.assignActionBarSlot(pageIndex, slotIndex, assignment);
+    if (!res.ok) {
+      this.showBanner(res.reasonRu ?? 'Не удалось назначить умение', 2.6);
+      return false;
+    }
+    sound.click();
+    this.persistActionBarAndAutosaveIfSafe();
+    return true;
+  }
+
+  public moveOrSwapActionBarSlots(
+    fromPage: number,
+    fromSlot: number,
+    toPage: number,
+    toSlot: number
+  ): boolean {
+    const res = this.core.moveOrSwapActionBarSlots(fromPage, fromSlot, toPage, toSlot);
+    if (!res.ok) return false;
+    sound.click();
+    this.persistActionBarAndAutosaveIfSafe();
+    return true;
+  }
+
+  public clearActionBarSlot(pageIndex: number, slotIndex: number): boolean {
+    const res = this.core.clearActionBarSlot(pageIndex, slotIndex);
+    if (!res.ok) return false;
+    sound.click();
+    this.persistActionBarAndAutosaveIfSafe();
+    return true;
+  }
+
+  public activateActionBarSlot(slotIndex: number): boolean {
+    const hero = this.getHero();
+    const activeHero = this.core.getActiveHero();
+    if (!activeHero.isAvatar) {
+      this.showBanner(COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU, 2.8);
+      return false;
+    }
+
+    const slots = resolveHeroActionBarSlots(
+      this.core.actionBar,
+      this.core.sandbox.campaign,
+      activeHero.heroId,
+      {
+        cleaveCooldown: hero?.cleaveCooldown ?? 0,
+        rallyCooldown: hero?.rallyCooldown ?? 0,
+        heroDead: Boolean(!hero || (hero.deadTimer && hero.deadTimer > 0)),
+      }
+    );
+    const slot = slots[slotIndex];
+    if (!slot || !slot.assignment) {
+      return false;
+    }
+    if (!slot.canActivate) {
+      this.showBanner(`${slot.nameRu}: ${slot.statusNoteRu}`, 2.4);
+      return false;
+    }
+    if (slot.assignment.kind === 'skill') {
+      if (slot.assignment.skillId === 'cleave') {
+        this.triggerHeroCleave();
+        return true;
+      }
+      this.triggerHeroRally();
+      return true;
+    }
+    return this.castHeroSpell(slot.assignment.spellId);
+  }
+
+  private isPointOccupiedByOtherUnit(x: number, y: number, excludeUnitId: string): boolean {
+    for (const u of this.units) {
+      if (u.id === excludeUnitId || u.hp <= 0 || (u.deadTimer && u.deadTimer > 0)) continue;
+      if (distGrid(x, y, u.x, u.y) < 0.75) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private getAliveHumanIds(): Set<string> {
@@ -607,10 +735,45 @@ export class GameEngine {
   }
 
   public castHeroSpell(spellId: string): boolean {
-    const hero = this.getHero();
-    if (!hero || (hero.deadTimer && hero.deadTimer > 0)) {
-      this.showBanner('Аватар возрождается у Камня Душ', 2.5);
+    const activeHero = this.core.getActiveHero();
+    if (!activeHero.isAvatar) {
+      this.showBanner(COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU, 2.8);
       return false;
+    }
+
+    const hero = this.getHero();
+    const avatar = this.core.getAvatar();
+    if (
+      !hero ||
+      (hero.deadTimer && hero.deadTimer > 0) ||
+      avatar.deathState.lifecycle !== 'Alive'
+    ) {
+      this.showBanner(this.formatHeroRespawnRefusal('сотворить заклинание'), 2.6);
+      return false;
+    }
+
+    // D3-A: Refuse unimplemented tactical spells BEFORE any mana or MagicStrain expenditure
+    if (TACTICALLY_UNAVAILABLE_SPELLS.has(spellId)) {
+      this.showBanner(TACTICAL_UNAVAILABLE_MESSAGE_RU, 2.8);
+      return false;
+    }
+
+    // D3-A: Pre-validate Spatial Blink destination BEFORE spending mana or MagicStrain
+    let blinkDest: { x: number; y: number } | null = null;
+    if (spellId === 'spell_spatial_blink') {
+      const destX = hero.x + hero.facing * 2.5;
+      const destY = hero.y;
+      const inBounds =
+        destX >= 1.5 && destX <= MAP_SIZE - 1.5 && destY >= 1.5 && destY <= MAP_SIZE - 1.5;
+      if (
+        !inBounds ||
+        !this.isPointWalkable(destX, destY) ||
+        this.isPointOccupiedByOtherUnit(destX, destY, hero.id)
+      ) {
+        this.showBanner('Невозможно выполнить сдвиг: точка назначения недоступна', 2.6);
+        return false;
+      }
+      blinkDest = { x: destX, y: destY };
     }
 
     const cast = this.core.castAvatarSpell(spellId, hero);
@@ -794,6 +957,49 @@ export class GameEngine {
       return true;
     }
 
+    if (spellId === 'spell_dark_blood_pact') {
+      const target = this.findNearestEnemyUnit(hero.x, hero.y, 'orc', 8.0);
+      const tx = target ? target.x : hero.x + hero.facing * 3.5;
+      const ty = target ? target.y : hero.y - 1.0;
+      const dmg = Math.max(28, Math.round(cast.effectPower));
+      this.spawnProjectile(
+        'human',
+        hero.x,
+        hero.y,
+        tx,
+        ty,
+        target?.id,
+        undefined,
+        dmg,
+        'necrotic_orb',
+        'dark',
+        { id: hero.id, name: hero.name }
+      );
+      this.spawnParticles(hero.x, hero.y, 16, '#f87171', 'magic', 10);
+      this.addFloatingText(hero.x, hero.y, `Импульс крови (-${cast.manaSpent} МП)`, '#f87171');
+      sound.heavyHit();
+      return true;
+    }
+
+    if (spellId === 'spell_spatial_blink' && blinkDest) {
+      hero.x = blinkDest.x;
+      hero.y = blinkDest.y;
+      // Clear stale movement, waypoints, patrol, and interact target on successful teleport (D3-A / R6)
+      this.unitPaths.delete(hero.id);
+      hero.targetX = undefined;
+      hero.targetY = undefined;
+      hero.waypoints = undefined;
+      hero.patrolLoop = false;
+      hero.interactGx = undefined;
+      hero.interactGy = undefined;
+      hero.interactKind = undefined;
+      hero.order = 'idle';
+      this.spawnParticles(hero.x, hero.y, 16, '#67e8f9', 'magic', 12);
+      this.addFloatingText(hero.x, hero.y, `Сдвиг (-${cast.manaSpent} МП)`, '#67e8f9');
+      sound.click();
+      return true;
+    }
+
     return true;
   }
 
@@ -958,8 +1164,20 @@ export class GameEngine {
   }
 
   public triggerHeroCleave() {
+    const activeHero = this.core.getActiveHero();
+    if (!activeHero.isAvatar) {
+      this.showBanner(COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU, 2.8);
+      return;
+    }
     const hero = this.getHero();
-    if (!hero || (hero.deadTimer && hero.deadTimer > 0)) return;
+    if (!hero || (hero.deadTimer && hero.deadTimer > 0)) {
+      this.showBanner(this.formatHeroRespawnRefusal('применить навык'), 2.6);
+      return;
+    }
+    if (!isHeroSkillAvailable(activeHero, 'cleave')) {
+      this.showBanner('Круговой удар недоступен выбранному персонажу', 2.4);
+      return;
+    }
     if ((hero.cleaveCooldown ?? 0) > 0) return;
 
     const eff = this.getUnitEffectiveStats(hero);
@@ -998,8 +1216,20 @@ export class GameEngine {
   }
 
   public triggerHeroRally() {
+    const activeHero = this.core.getActiveHero();
+    if (!activeHero.isAvatar) {
+      this.showBanner(COMPANION_FIELD_UNAVAILABLE_MESSAGE_RU, 2.8);
+      return;
+    }
     const hero = this.getHero();
-    if (!hero || (hero.deadTimer && hero.deadTimer > 0)) return;
+    if (!hero || (hero.deadTimer && hero.deadTimer > 0)) {
+      this.showBanner(this.formatHeroRespawnRefusal('применить навык'), 2.6);
+      return;
+    }
+    if (!isHeroSkillAvailable(activeHero, 'rally')) {
+      this.showBanner('Боевой клич недоступен выбранному персонажу', 2.4);
+      return;
+    }
     if ((hero.rallyCooldown ?? 0) > 0) return;
 
     hero.rallyCooldown = 14;
@@ -3227,6 +3457,9 @@ export class GameEngine {
         inCombat: this.isPlayerInActiveCombat(),
         hasManualSave: this.hasManualSave(),
         hasAutoSave: this.hasAutoSave(),
+        cleaveCooldown: hero?.cleaveCooldown ?? 0,
+        rallyCooldown: hero?.rallyCooldown ?? 0,
+        heroDead: Boolean(!hero || (hero.deadTimer && hero.deadTimer > 0)),
       }),
     };
   }
